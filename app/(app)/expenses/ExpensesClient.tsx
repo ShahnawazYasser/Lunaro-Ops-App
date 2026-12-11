@@ -26,17 +26,18 @@ interface Props {
   employees: Employee[];
   initial: { expenses: ExpenseRow[] };
   initialMonth: string;
+  initialPaidBy?: "all" | "company" | "employee";
 }
 
 // ── Main component ─────────────────────────────────────────────────────────
 
-export default function ExpensesClient({ venues, employees, initial, initialMonth }: Props) {
+export default function ExpensesClient({ venues, employees, initial, initialMonth, initialPaidBy = "all" }: Props) {
   const [toast, setToast] = useState<ToastState | null>(null);
 
   // Filter state
   const [filterMonth, setFilterMonth] = useState(initialMonth);
   const [filterCategory, setFilterCategory] = useState<string>("all");
-  const [filterPaidBy, setFilterPaidBy] = useState<"all" | "company" | "employee">("all");
+  const [filterPaidBy, setFilterPaidBy] = useState<"all" | "company" | "employee">(initialPaidBy);
 
   // List state
   const [pendingToggle, setPendingToggle] = useState<Set<string>>(new Set());
@@ -56,7 +57,7 @@ export default function ExpensesClient({ venues, employees, initial, initialMont
   const { data, loading: listLoading, error: listError, refresh, setData } = useMonthData(
     key,
     fetchList,
-    filterMonth === initialMonth && filterPaidBy === "all" ? initial : undefined,
+    filterMonth === initialMonth && filterPaidBy === initialPaidBy ? initial : undefined,
   );
   const rows = data?.expenses ?? [];
   const setRows = (update: (prev: ExpenseRow[]) => ExpenseRow[]) =>

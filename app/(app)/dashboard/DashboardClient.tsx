@@ -1,92 +1,27 @@
 "use client";
 
-import { useState, useEffect, useCallback, type ReactNode } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { cx } from "@/components/cx";
 import MonthSwitcher from "@/components/MonthSwitcher";
-import { formatDate, formatMonthLabel, shiftMonth } from "@/lib/dates";
+import { formatMonthLabel, shiftMonth, todayInKarachi } from "@/lib/dates";
 import { fetchJson, prefetch, useMonthData } from "@/lib/useMonthData";
 import { pkr, plural } from "@/lib/format";
-
-// ── Types ──────────────────────────────────────────────────────────────────
-
-interface VenueRevenue {
-  venueId: string;
-  venueName: string;
-  revenue: number;
-  shiftCount: number;
-  payoutCycles: number;
-}
-
-interface CategoryExpense {
-  category: string;
-  amount: number;
-}
-
-interface AttendanceDay {
-  date: string;
-  status: "present" | "absent" | "future";
-}
-
-interface AttendanceSummaryRow {
-  id: string;
-  name: string;
-  daysPresent: number;
-  days: AttendanceDay[];
-}
-
-interface OwedByEmployee {
-  userId: string;
-  name: string;
-  amount: number;
-}
-
-interface RentCoverageItem {
-  venueName: string;
-  rentAmount: number;
-  nextPayoutDue: string | null;
-}
-
-interface DailyRevenue {
-  date: string;
-  amount: number;
-}
-
-interface DashboardResponse {
-  totalRevenue: number;
-  totalExpenses: number;
-  owedToEmployees: number;
-  owedByEmployee: OwedByEmployee[];
-  netProfit: number;
-  freePrintsCount: number;
-  wastePrints: number;
-  bookingRevenue: number;
-  bookingPaymentsCount: number;
-  payoutRevenue: number;
-  payoutRent: number;
-  payoutCyclesPaid: number;
-  depreciation: number;
-  revenueByVenue: VenueRevenue[];
-  expensesByCategory: CategoryExpense[];
-  attendance: AttendanceSummaryRow[];
-  daysInMonth: number;
-  rentCoverage: RentCoverageItem[];
-  unpostedFixedCosts: { name: string; venueName: string | null; amount: number }[];
-  dailyRevenue: DailyRevenue[];
-  ownerDraws: number;
-}
-
-// ── Helpers ────────────────────────────────────────────────────────────────
+import type { DashboardResponse } from "@/lib/data/dashboard";
+import { BarList, Glass, Skel, type BarRow } from "./parts";
+import ByVenue, { ByVenueSkeleton } from "./ByVenue";
+import {
+  BestDays,
+  ComingUp,
+  MoneyInMotion,
+  NeedsAttention,
+  PrintsCard,
+  SalesChart,
+  ShortfallsCard,
+  TeamTable,
+} from "./Insights";
 
 // ── Small building blocks ──────────────────────────────────────────────────
-
-function Glass({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cx("glass rounded-[20px]", className)}>{children}</section>;
-}
-
-function Skel({ className }: { className?: string }) {
-  return <div className={cx("rounded-xl bg-surface-inset", className)} />;
-}
 
 function LMark({ className }: { className?: string }) {
   return (
@@ -121,135 +56,39 @@ function PhotoStrip({ small }: { small?: boolean }) {
   );
 }
 
-interface BarRow {
-  label: string;
-  sub?: string;
-  amount: number;
-  muted?: boolean;
-}
-
-function BarList({ title, rows, footnote, fill }: { title: string; rows: BarRow[]; footnote?: string; fill: "gold" | "raised" }) {
-  const max = Math.max(1, ...rows.map((r) => r.amount));
-  return (
-    <Glass className="p-5 lg:p-6">
-      <h2 className="mb-4 text-base font-semibold leading-[22px]">{title}</h2>
-      <div className="space-y-4">
-        {rows.map((r) => (
-          <div key={r.label}>
-            <div className="flex items-baseline justify-between gap-3">
-              <div className="min-w-0">
-                <p className={cx("truncate text-sm font-medium", r.muted && "text-text-muted")}>{r.label}</p>
-                {r.sub && <p className="truncate text-xs text-text-muted">{r.sub}</p>}
-              </div>
-              <p className={cx("shrink-0 text-sm font-semibold", r.muted && "text-text-muted")}>{pkr(r.amount)}</p>
-            </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-inset">
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${(r.amount / max) * 100}%`,
-                  background: fill === "gold" ? "var(--gradient-gold)" : "var(--color-surface-raised)",
-                }}
-              />
-            </div>
-          </div>
-        ))}
-      </div>
-      {footnote && <p className="mt-4 text-xs text-text-muted">{footnote}</p>}
-    </Glass>
-  );
-}
-
-function SalesChart({ daily, total }: { daily: DailyRevenue[]; total: number }) {
-  const max = Math.max(1, ...daily.map((d) => d.amount));
-  const n = daily.length;
-  const ticks = [1, 8, 15, 22, 29].filter((d) => d <= n);
-  return (
-    <Glass className="p-5 lg:p-6">
-      <div className="mb-4 flex items-baseline justify-between gap-3">
-        <h2 className="text-base font-semibold leading-[22px]">Booth sales by day</h2>
-        <span className="text-xs text-text-muted">{pkr(total)}</span>
-      </div>
-      <div className="flex h-[110px] items-end gap-[3px] lg:h-[160px] lg:gap-1.5" role="img" aria-label={`Booth sales by day, total ${pkr(total)}`}>
-        {daily.map((d) => (
-          <div
-            key={d.date}
-            className="min-w-0 flex-1 rounded-t-[4px]"
-            style={
-              d.amount > 0
-                ? { height: `${Math.max(4, (d.amount / max) * 100)}%`, background: "linear-gradient(to top, var(--color-gold-dark), var(--color-gold-light))" }
-                : { height: 14, background: "var(--color-surface-inset)" }
-            }
-          />
-        ))}
-      </div>
-      <div className="relative mt-2 h-4">
-        {ticks.map((d) => (
-          <span key={d} className="absolute text-xs text-text-muted" style={{ left: `${((d - 1) / n) * 100}%` }}>
-            {d}
-          </span>
-        ))}
-      </div>
-    </Glass>
-  );
-}
-
-function AttendanceCard({ rows }: { rows: AttendanceSummaryRow[] }) {
-  return (
-    <Glass className="p-5 lg:p-6">
-      <h2 className="mb-4 text-base font-semibold leading-[22px]">Attendance</h2>
-      {rows.length === 0 ? (
-        <p className="text-sm text-text-muted">No employees found</p>
-      ) : (
-        <div className="space-y-5">
-          {rows.map((emp) => {
-            const days = emp.days.filter((d) => d.status !== "future");
-            return (
-              <div key={emp.id}>
-                <div className="mb-2 flex items-baseline justify-between">
-                  <span className="text-sm font-medium">{emp.name}</span>
-                  <span className="text-xs text-text-muted">{plural(emp.daysPresent, "day", "days")}</span>
-                </div>
-                {days.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {days.map((d) => (
-                      <span
-                        key={d.date}
-                        title={`${formatDate(d.date)} — ${d.status}`}
-                        className="h-[22px] w-2.5 rounded-[3px]"
-                        style={{ background: d.status === "present" ? "var(--color-success)" : "var(--color-surface-inset)" }}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </Glass>
-  );
-}
-
 function DashboardSkeleton() {
   return (
     <div className="space-y-3 lg:space-y-4" aria-busy="true" aria-label="Loading dashboard">
-      <div className="grid gap-3 lg:grid-cols-[704fr_392fr] lg:gap-4">
-        <Glass className="p-5 lg:p-8"><Skel className="h-[200px] lg:h-[230px]" /></Glass>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-1 lg:gap-4">
-          <Glass className="p-5"><Skel className="h-[90px]" /></Glass>
-          <Glass className="p-5"><Skel className="h-[90px]" /></Glass>
-        </div>
+      <Glass className="p-5 lg:p-8"><Skel className="h-[200px] lg:h-[230px]" /></Glass>
+      <div className="grid gap-3 md:grid-cols-3 lg:gap-4">
+        <Glass className="p-5"><Skel className="h-[110px]" /></Glass>
+        <Glass className="p-5"><Skel className="h-[110px]" /></Glass>
+        <Glass className="p-5"><Skel className="h-[110px]" /></Glass>
       </div>
-      <div className="grid gap-3 lg:grid-cols-[716fr_380fr] lg:gap-4">
-        <Glass className="p-5"><Skel className="h-[150px] lg:h-[210px]" /></Glass>
-        <Glass className="hidden p-5 lg:block"><Skel className="h-[210px]" /></Glass>
-      </div>
+      <ByVenueSkeleton />
       <div className="grid gap-3 lg:grid-cols-2 lg:gap-4">
         <Glass className="p-5"><Skel className="h-[160px]" /></Glass>
         <Glass className="p-5"><Skel className="h-[160px]" /></Glass>
       </div>
     </div>
+  );
+}
+
+// "▲ 12% vs October". For expenses, going up is bad, so the colours flip.
+function ChangeChip({ pct, prevMonth, upIsGood = true }: { pct: number | null; prevMonth: string; upIsGood?: boolean }) {
+  if (pct === null) return null;
+  const good = pct === 0 ? null : (pct > 0) === upIsGood;
+  const prevName = formatMonthLabel(prevMonth).split(" ")[0];
+  return (
+    <span
+      className={cx(
+        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
+        good === null ? "bg-text-muted/15 text-text-muted" : good ? "bg-success/15 text-success" : "bg-danger/15 text-danger",
+      )}
+    >
+      <span aria-hidden="true">{pct > 0 ? "▲" : pct < 0 ? "▼" : "■"}</span>
+      {Math.abs(pct)}% vs {prevName}
+    </span>
   );
 }
 
@@ -319,6 +158,7 @@ export default function DashboardClient({
     }
   };
 
+  const today = todayInKarachi();
   const hasActivity =
     !!data &&
     (data.totalRevenue > 0 || data.totalExpenses > 0);
@@ -392,163 +232,102 @@ export default function DashboardClient({
         {!data && !error && <DashboardSkeleton />}
 
         {data && (
-          <div className={"space-y-3 lg:space-y-4"}>
-            {/* Fixed costs not yet counted */}
-            {data.unpostedFixedCosts.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-gold/40 bg-gold/[0.12] p-4 lg:p-5">
-                <p className="min-w-0 flex-1 text-sm">
-                  <span className="font-semibold">
-                    {data.unpostedFixedCosts.length} fixed cost{data.unpostedFixedCosts.length === 1 ? "" : "s"} not yet counted this month:
-                  </span>{" "}
-                  <span className="text-text-muted">
-                    {data.unpostedFixedCosts.map((c) => `${c.name} ${pkr(c.amount)}`).join(", ")}
-                  </span>
-                </p>
-                <button
-                  type="button"
-                  disabled={counting}
-                  onClick={() => { void countFixedCosts(); }}
-                  className="shrink-0 rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-bg disabled:opacity-60"
-                >
-                  {counting ? "Counting…" : "Count them"}
-                </button>
-              </div>
-            )}
-
-            {/* Rent-coverage alert */}
-            {data.rentCoverage.map((item) => (
-              <div
-                key={item.venueName}
-                className="flex items-start gap-3 rounded-[20px] border border-danger/50 bg-danger/[0.14] p-4 lg:p-5"
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-danger/25 text-danger">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M12 4l9.5 16h-19z" /><path d="M12 10v4M12 17.2h.01" />
-                  </svg>
-                </span>
-                <div>
-                  <p className="text-base font-semibold leading-[22px]">Next {item.venueName} payout may not cover rent</p>
-                  <p className="mt-1 text-sm text-text-muted">
-                    {pkr(item.rentAmount)} rent comes out of {item.venueName}’s payout, but no payout is dated this month.
-                    {item.nextPayoutDue
-                      ? ` Next payout expected ${formatDate(item.nextPayoutDue)}.`
-                      : " No payout date entered yet."}
-                  </p>
-                </div>
-              </div>
-            ))}
+          <div className="space-y-3 lg:space-y-4">
+            <NeedsAttention items={data.needsAttention} counting={counting} onCount={() => { void countFixedCosts(); }} />
 
             {!hasActivity ? (
-              <Glass className="mx-auto flex max-w-md flex-col items-center px-6 py-12 text-center">
-                <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-surface-inset text-text-muted">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M3 13l3-8h12l3 8" /><path d="M3 13v6a1 1 0 001 1h16a1 1 0 001-1v-6h-5l-1 2h-4l-1-2z" />
-                  </svg>
-                </span>
-                <h2 className="text-base font-semibold leading-[22px]">No entries this month yet</h2>
-                <p className="mt-1 text-sm text-text-muted">Sales, expenses and attendance show up here once a shift is logged.</p>
-                <Link
-                  href="/entry"
-                  className="mt-5 inline-flex min-h-[44px] items-center rounded-xl px-5 text-sm font-semibold text-bg-deep transition-opacity duration-150 hover:opacity-90"
-                  style={{ background: "var(--gradient-gold)" }}
-                >
-                  Add today&apos;s entry
-                </Link>
-              </Glass>
+              <>
+                <Glass className="mx-auto flex max-w-md flex-col items-center px-6 py-12 text-center">
+                  <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-surface-inset text-text-muted">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 13l3-8h12l3 8" /><path d="M3 13v6a1 1 0 001 1h16a1 1 0 001-1v-6h-5l-1 2h-4l-1-2z" />
+                    </svg>
+                  </span>
+                  <h2 className="text-base font-semibold leading-[22px]">No entries this month yet</h2>
+                  <p className="mt-1 text-sm text-text-muted">Sales, expenses and attendance show up here once a shift is logged.</p>
+                  <Link
+                    href="/entry"
+                    className="mt-5 inline-flex min-h-[44px] items-center rounded-xl px-5 text-sm font-semibold text-bg-deep transition-opacity duration-150 hover:opacity-90"
+                    style={{ background: "var(--gradient-gold)" }}
+                  >
+                    Add today&apos;s entry
+                  </Link>
+                </Glass>
+                <MoneyInMotion
+                  cash={data.cashToCollect}
+                  owedBookings={data.receivables}
+                  owedToStaff={data.owedToEmployees}
+                  owedByEmployee={data.owedByEmployee}
+                  today={today}
+                />
+                <ComingUp bookings={data.upcomingBookings} />
+              </>
             ) : (
               <>
-                {/* Row 1 */}
-                <div className="grid gap-3 lg:grid-cols-[704fr_392fr] lg:gap-4">
-                  <Glass className="p-5 lg:p-8">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="min-w-0">
-                        <p className="flex items-center gap-2 text-xs font-medium text-text-muted">
-                          <span className="h-2 w-2 rounded-full bg-gold" />
-                          Net profit · {formatMonthLabel(month)}
-                        </p>
-                        <p
-                          className={cx(
-                            "mt-3 font-display text-[30px] font-bold leading-[34px] tracking-[-0.015em] lg:mt-4 lg:text-[56px] lg:font-extrabold lg:leading-[60px] lg:tracking-[-0.025em]",
-                            data.netProfit < 0 && "text-danger",
-                          )}
-                        >
-                          {data.netProfit < 0 ? "−" : ""}{pkr(Math.abs(data.netProfit))}
-                        </p>
-                      </div>
-                      <div className="lg:hidden"><PhotoStrip small /></div>
-                      <div className="hidden lg:block"><PhotoStrip /></div>
-                    </div>
-                    <div className="mt-6 grid grid-cols-3 gap-4 border-t border-border pt-5">
-                      <div>
-                        <p className="text-xs font-medium text-text-muted">Revenue</p>
-                        <p className="mt-1 font-display text-[16px] font-bold leading-[22px] tracking-[-0.01em] lg:text-[22px] lg:leading-[26px]">{Math.round(data.totalRevenue).toLocaleString("en-PK")}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs font-medium text-text-muted">Cash expenses</p>
-                        <p className="mt-1 font-display text-[16px] font-bold leading-[22px] tracking-[-0.01em] lg:text-[22px] lg:leading-[26px]">{Math.round(data.totalExpenses).toLocaleString("en-PK")}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs font-medium text-text-muted"><span className="lg:hidden">Deprec.</span><span className="hidden lg:inline">Depreciation</span></p>
-                        <p className="mt-1 font-display text-[16px] font-bold leading-[22px] tracking-[-0.01em] text-text-muted lg:text-[22px] lg:leading-[26px]">{Math.round(data.depreciation).toLocaleString("en-PK")}</p>
-                      </div>
-                    </div>
-                  </Glass>
-
-                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-1 lg:gap-4">
-                    <Glass className="p-5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h2 className="text-sm font-semibold lg:text-base lg:leading-[22px]">
-                          Owed to staff
-                        </h2>
-                        {data.owedToEmployees > 0 && (
-                          <span className="hidden rounded-full bg-gold/15 px-2.5 py-0.5 text-xs font-medium text-gold-light lg:inline">Unpaid</span>
+                {/* Hero */}
+                <Glass className="p-5 lg:p-8">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-2 text-xs font-medium text-text-muted">
+                        <span className="h-2 w-2 rounded-full bg-gold" />
+                        Net profit · {formatMonthLabel(month)}
+                      </p>
+                      <p
+                        className={cx(
+                          "mt-3 font-display text-[30px] font-bold leading-[34px] tracking-[-0.015em] lg:mt-4 lg:text-[56px] lg:font-extrabold lg:leading-[60px] lg:tracking-[-0.025em]",
+                          data.netProfit < 0 && "text-danger",
                         )}
-                      </div>
-                      <p className="mt-2 font-display text-[18px] font-bold leading-[26px] tracking-[-0.01em] lg:mt-3 lg:text-[30px] lg:leading-[34px] lg:tracking-[-0.015em]">
-                        {pkr(data.owedToEmployees)}
+                      >
+                        {data.netProfit < 0 ? "−" : ""}{pkr(Math.abs(data.netProfit))}
                       </p>
-                      {data.owedByEmployee.length > 0 && (
-                        <ul className="mt-2 space-y-0.5">
-                          {data.owedByEmployee.map((o) => (
-                            <li key={o.userId} className="flex justify-between gap-3 text-xs text-text-muted">
-                              <span className="truncate">{o.name}</span>
-                              <span className="shrink-0">{pkr(o.amount)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </Glass>
-                    <Glass className="p-5">
-                      <h2 className="text-sm font-semibold lg:text-base lg:leading-[22px]">
-                        <span className="lg:hidden">Free · waste</span><span className="hidden lg:inline">Free &amp; waste prints</span>
-                      </h2>
-                      <p className="mt-2 font-display text-[18px] font-bold leading-[26px] tracking-[-0.01em] lg:hidden">
-                        {data.freePrintsCount} · {data.wastePrints}
-                      </p>
-                      <div className="mt-3 hidden grid-cols-2 gap-4 lg:grid">
-                        <div>
-                          <p className="font-display text-[30px] font-bold leading-[34px] tracking-[-0.015em]">{data.freePrintsCount}</p>
-                          <p className="text-xs text-text-muted">Free prints</p>
-                        </div>
-                        <div>
-                          <p className="font-display text-[30px] font-bold leading-[34px] tracking-[-0.015em]">{data.wastePrints}</p>
-                          <p className="text-xs text-text-muted">Waste prints</p>
-                        </div>
+                      <div className="mt-2">
+                        <ChangeChip pct={data.change.profitPct} prevMonth={data.previous.month} />
                       </div>
-                      <p className="mt-3 hidden text-xs text-text-muted lg:block">Tracked only. Not deducted from revenue.</p>
-                    </Glass>
+                    </div>
+                    <div className="lg:hidden"><PhotoStrip small /></div>
+                    <div className="hidden lg:block"><PhotoStrip /></div>
                   </div>
-                </div>
+                  <div className="mt-6 grid grid-cols-3 gap-4 border-t border-border pt-5">
+                    <div>
+                      <p className="text-xs font-medium text-text-muted">Revenue</p>
+                      <p className="mt-1 font-display text-[16px] font-bold leading-[22px] tracking-[-0.01em] lg:text-[22px] lg:leading-[26px]">{Math.round(data.totalRevenue).toLocaleString("en-PK")}</p>
+                      <div className="mt-1 hidden sm:block"><ChangeChip pct={data.change.revenuePct} prevMonth={data.previous.month} /></div>
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium text-text-muted">Cash expenses</p>
+                      <p className="mt-1 font-display text-[16px] font-bold leading-[22px] tracking-[-0.01em] lg:text-[22px] lg:leading-[26px]">{Math.round(data.totalExpenses).toLocaleString("en-PK")}</p>
+                      <div className="mt-1 hidden sm:block"><ChangeChip pct={data.change.expensesPct} prevMonth={data.previous.month} upIsGood={false} /></div>
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium text-text-muted"><span className="lg:hidden">Deprec.</span><span className="hidden lg:inline">Depreciation</span></p>
+                      <p className="mt-1 font-display text-[16px] font-bold leading-[22px] tracking-[-0.01em] text-text-muted lg:text-[22px] lg:leading-[26px]">{Math.round(data.depreciation).toLocaleString("en-PK")}</p>
+                    </div>
+                  </div>
+                  {data.ownerDraws > 0 && (
+                    <p className="mt-4 text-xs text-text-muted">Owner draws {pkr(data.ownerDraws)} (not counted as an expense)</p>
+                  )}
+                </Glass>
 
-                {/* Row 2 — chart, then (mobile order) sources + categories, attendance last */}
+                <MoneyInMotion
+                  cash={data.cashToCollect}
+                  owedBookings={data.receivables}
+                  owedToStaff={data.owedToEmployees}
+                  owedByEmployee={data.owedByEmployee}
+                  today={today}
+                />
+
+                <ByVenue
+                  venues={data.revenueByVenue}
+                  sharedExpenses={data.sharedExpenses}
+                  sharedDepreciation={data.sharedDepreciation}
+                  netProfit={data.netProfit}
+                />
+
                 <div className="grid gap-3 lg:grid-cols-[716fr_380fr] lg:gap-4">
-                  <SalesChart daily={data.dailyRevenue} total={boothSales} />
-                  <div className="hidden lg:block">
-                    <AttendanceCard rows={data.attendance} />
-                  </div>
+                  <SalesChart daily={data.dailyRevenue} today={today} />
+                  <BestDays rows={data.byWeekday} />
                 </div>
 
-                {/* Row 3 */}
                 <div className="grid gap-3 lg:grid-cols-2 lg:gap-4">
                   <BarList
                     title="Revenue by source"
@@ -556,21 +335,16 @@ export default function DashboardClient({
                     fill="gold"
                     footnote="Cash basis. Payouts count in the month received, not when the cycle ends."
                   />
-                  <BarList
-                    title="Expenses by category"
-                    rows={expenseRows}
-                    fill="raised"
-                    footnote={
-                      data.ownerDraws > 0
-                        ? `Owner draws ${pkr(data.ownerDraws)} (not counted as an expense)`
-                        : undefined
-                    }
-                  />
+                  <BarList title="Expenses by category" rows={expenseRows} fill="raised" />
                 </div>
 
-                <div className="lg:hidden">
-                  <AttendanceCard rows={data.attendance} />
+                <div className="grid gap-3 lg:grid-cols-2 lg:gap-4">
+                  <PrintsCard prints={data.prints} downtime={data.downtime} />
+                  <ShortfallsCard shortfalls={data.shortfalls} unexplainedGaps={data.unexplainedGaps} />
                 </div>
+
+                <TeamTable rows={data.staff} />
+                <ComingUp bookings={data.upcomingBookings} />
               </>
             )}
           </div>
