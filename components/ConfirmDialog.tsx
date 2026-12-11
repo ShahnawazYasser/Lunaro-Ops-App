@@ -6,6 +6,8 @@ interface ConfirmDialogProps {
   message: ReactNode;
   confirmLabel?: string;
   busy?: boolean;
+  /** "danger" (default) for deletes; "primary" for a plain go-ahead. */
+  tone?: "danger" | "primary";
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -15,6 +17,7 @@ export default function ConfirmDialog({
   message,
   confirmLabel = "Delete",
   busy,
+  tone = "danger",
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -27,7 +30,7 @@ export default function ConfirmDialog({
           <Button variant="secondary" className="flex-1" onClick={onCancel}>
             Cancel
           </Button>
-          <Button variant="destructive" className="flex-1" disabled={busy} onClick={onConfirm}>
+          <Button variant={tone === "danger" ? "destructive" : "primary"} className="flex-1" disabled={busy} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </div>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cx } from "./cx";
+import { clearAllEntryDrafts } from "@/lib/entry-draft";
 
 interface NavItem {
   href: string;
@@ -176,6 +177,8 @@ export default function AppShell({
   const setMoreOpen = (open: boolean) => setMoreOpenAt(open ? pathname : null);
 
   const handleLogout = useCallback(async () => {
+    // An unsent shift entry stays in this tab only until sign-out.
+    clearAllEntryDrafts();
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.href = "/login";
   }, []);

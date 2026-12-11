@@ -13,22 +13,37 @@ import Sheet from "@/components/Sheet";
 import Toast, { type ToastState } from "@/components/Toast";
 import EmptyState from "@/components/EmptyState";
 import { StatLine, DetailSection } from "@/components/RowList";
+import Chip from "@/components/Chip";
 import ShiftEntryForm, {
-  type ShiftEntryFormValues,
+  rowToFormValues,
   type ShiftEntryPayload,
   type Venue,
 } from "@/components/ShiftEntryForm";
-import { formatDate, formatMonthLabel, hoursWorked, shiftMonth } from "@/lib/dates";
-import { pkr } from "@/lib/format";
+import { formatDate, formatMonthLabel, hoursWorked, shiftMonth, todayInKarachi } from "@/lib/dates";
+import { pkr, plural } from "@/lib/format";
+import { entryPrices, expectedFromRow, issueLabel, realIssues, reasonLabel } from "@/lib/shift";
 import { fetchJson, invalidate, useMonthData } from "@/lib/useMonthData";
 
 // ── Types ──────────────────────────────────────────────────────────────────
+
+export type EntryFilter = "all" | "uncollected" | "short" | "edited" | "no_sales";
 
 interface Props {
   venues: Venue[];
   initial: { entries: EntryRow[] };
   initialMonth: string;
+  /** From the link that opened the screen (?filter= and ?user=). */
+  initialFilter: EntryFilter;
+  initialUser: string | null;
 }
+
+const FILTERS: { value: EntryFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "uncollected", label: "Not collected" },
+  { value: "short", label: "Short" },
+  { value: "edited", label: "Edited" },
+  { value: "no_sales", label: "No sales" },
+];
 
 interface EntryRow {
   id: string;
@@ -43,6 +58,14 @@ interface EntryRow {
   free_prints: number;
   waste_prints: number;
   price_charged: number | null;
+  extra_price: number | null;
+  no_sales: boolean;
+  variance_reason: string | null;
+  variance_note: string | null;
+  customers_served: number | null;
+  paper_left: number | null;
+  issues: string[];
+  downtime_minutes: number | null;
   cash_received: number;
   bank_received: number;
   clock_in: string | null;
@@ -72,32 +95,23 @@ function venueLabel(row: EntryRow): string {
   return row.venue_id === "event" ? (row.event_name ?? "Event") : row.venues.name;
 }
 
-// DB row → the shared form's string-based value shape
-function rowToFormValues(row: EntryRow): ShiftEntryFormValues {
-  return {
-    entryDate: row.entry_date,
-    clockIn: row.clock_in?.slice(0, 5) ?? "",
-    clockOut: row.clock_out?.slice(0, 5) ?? "",
-    venueId: row.venue_id,
-    eventName: row.event_name ?? "",
-    totalPrints: String(row.total_prints),
-    extraPrints: String(row.extra_prints),
-    systemPrints500: String(row.system_prints_500),
-    systemPrints250: String(row.system_prints_250),
-    freePrints: String(row.free_prints),
-    wastePrints: String(row.waste_prints),
-    priceCharged: row.price_charged === null ? "" : String(row.price_charged),
-    cashReceived: String(row.cash_received),
-    bankReceived: String(row.bank_received),
-    notes: row.notes ?? "",
-    expenses: row.entry_expenses.length
-      ? row.entry_expenses.map((e) => ({
-          description: e.description ?? "",
-          amount: String(e.amount),
-          category: e.category,
-        }))
-      : [{ description: "", amount: "", category: "Operational" }],
-  };
+function isEdited(row: EntryRow): boolean {
+  return Boolean(row.last_edited_by) || row.audit_count > 1;
+}
+
+function matchesFilter(row: EntryRow, filter: EntryFilter): boolean {
+  switch (filter) {
+    case "uncollected":
+      return !row.cash_collected && row.cash_received > 0;
+    case "short":
+      return row.variance_reason === "short";
+    case "edited":
+      return isEdited(row);
+    case "no_sales":
+      return row.no_sales;
+    default:
+      return true;
+  }
 }
 
 // ── Change history (Chunk 11b) ─────────────────────────────────────────────
@@ -119,11 +133,19 @@ const FIELD_LABELS: Record<string, string> = {
   clock_out: "Clock out",
   total_prints: "Total prints",
   extra_prints: "Extra prints",
-  system_prints_500: "System prints @500",
-  system_prints_250: "System prints @250",
+  system_prints_500: "Prints outside the app (print price)",
+  system_prints_250: "Prints outside the app (extra price)",
   free_prints: "Free prints",
   waste_prints: "Wasted prints",
-  price_charged: "Price offered",
+  price_charged: "Price per print",
+  extra_price: "Extra print price",
+  no_sales: "No sales today",
+  variance_reason: "Why it's different",
+  variance_note: "Note on the difference",
+  customers_served: "Customers served",
+  paper_left: "Prints left on the roll",
+  issues: "Problems",
+  downtime_minutes: "Booth down (minutes)",
   cash_received: "Cash received",
   bank_received: "Bank received",
   notes: "Notes",
@@ -134,7 +156,11 @@ function showValue(field: string, v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (typeof v === "number") return v.toLocaleString("en-PK");
-  if (typeof v === "string") return field.startsWith("clock_") ? v.slice(0, 5) : v;
+  if (Array.isArray(v)) return v.length ? v.map((x) => issueLabel(String(x))).join(", ") : "—";
+  if (typeof v === "string") {
+    if (field === "variance_reason") return reasonLabel(v) ?? v;
+    return field.startsWith("clock_") ? v.slice(0, 5) : v;
+  }
   return "—";
 }
 
@@ -194,8 +220,12 @@ function ChangeHistory({ entryId }: { entryId: string }) {
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-export default function EntriesClient({ venues, initial, initialMonth }: Props) {
+export default function EntriesClient({ venues, initial, initialMonth, initialFilter, initialUser }: Props) {
   const [month, setMonth] = useState(initialMonth);
+  const [filter, setFilter] = useState<EntryFilter>(initialFilter);
+  const [userFilter, setUserFilter] = useState<string | null>(initialUser);
+  const [collectFor, setCollectFor] = useState<{ userId: string; name: string; count: number; cash: number } | null>(null);
+  const [collecting, setCollecting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [pendingCollect, setPendingCollect] = useState<Set<string>>(new Set());
@@ -220,8 +250,21 @@ export default function EntriesClient({ venues, initial, initialMonth }: Props) 
     fetchEntries,
     month === initialMonth ? initial : undefined,
   );
-  const rows = data?.entries ?? [];
+  const allRows = data?.entries ?? [];
+  const rows = allRows.filter((r) => matchesFilter(r, filter) && (!userFilter || r.user_id === userFilter));
+  const filteredName = userFilter ? allRows.find((r) => r.user_id === userFilter)?.users.name : undefined;
   const error = actionError ?? loadError;
+
+  // Cash still with each attendant, from this month's entries on screen.
+  const heldByPerson = [...allRows
+    .filter((r) => !r.cash_collected && r.cash_received > 0)
+    .reduce((m, r) => {
+      const cur = m.get(r.user_id) ?? { userId: r.user_id, name: r.users.name, cash: 0, shifts: 0 };
+      cur.cash += r.cash_received;
+      cur.shifts += 1;
+      return m.set(r.user_id, cur);
+    }, new Map<string, { userId: string; name: string; cash: number; shifts: number }>())
+    .values()].sort((a, b) => b.cash - a.cash);
   const setRows = (update: (prev: EntryRow[]) => EntryRow[]) =>
     setData((prev) => ({ ...prev, entries: update(prev.entries) }));
 
@@ -301,6 +344,52 @@ export default function EntriesClient({ venues, initial, initialMonth }: Props) 
     }
   };
 
+  // "Collect all": first ask the server what would be collected (every month,
+  // up to today), then confirm with that exact count and amount.
+  const askCollectAll = async (userId: string, name: string) => {
+    try {
+      const res = await fetch(`/api/entries/collect?userId=${userId}&upTo=${todayInKarachi()}`);
+      const body = (await res.json()) as { count?: number; cash?: number; error?: string };
+      if (!res.ok || body.count === undefined || body.cash === undefined) {
+        showToast("error", body.error ?? "Couldn't check what is still to collect");
+        return;
+      }
+      if (body.count === 0) {
+        showToast("success", `Nothing left to collect from ${name}`);
+        await refresh();
+        return;
+      }
+      setCollectFor({ userId, name, count: body.count, cash: body.cash });
+    } catch {
+      showToast("error", "Could not check — check your connection");
+    }
+  };
+
+  const collectAll = async () => {
+    if (!collectFor) return;
+    setCollecting(true);
+    try {
+      const res = await fetch("/api/entries/collect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: collectFor.userId, upTo: todayInKarachi() }),
+      });
+      const body = (await res.json()) as { count?: number; cash?: number; error?: string };
+      if (res.ok) {
+        showToast("success", `Collected ${pkr(body.cash ?? 0)} from ${collectFor.name}`);
+        setCollectFor(null);
+        invalidate(["dashboard:", "my-entries:", "entries:"]);
+        await refresh();
+      } else {
+        showToast("error", body.error ?? "Couldn't mark the cash as collected");
+      }
+    } catch {
+      showToast("error", "Could not save — check your connection");
+    } finally {
+      setCollecting(false);
+    }
+  };
+
   const deleteEntry = async (row: EntryRow) => {
     setDeleting(true);
     try {
@@ -335,6 +424,7 @@ export default function EntriesClient({ venues, initial, initialMonth }: Props) 
             initialValues={rowToFormValues(editing)}
             submitLabel="Save changes"
             submitting={saving}
+            mode="owner"
             dateReadOnly
             onSubmit={(payload) => saveEdit(editing, payload)}
             onError={(msg) => showToast("error", msg)}
@@ -365,13 +455,62 @@ export default function EntriesClient({ venues, initial, initialMonth }: Props) 
         <MonthSwitcher label={formatMonthLabel(month)} onPrev={() => setMonth((m) => shiftMonth(m, -1))} onNext={() => setMonth((m) => shiftMonth(m, 1))} />
       </PageHeader>
 
+      {collectFor && (
+        <ConfirmDialog
+          title={`Collect all from ${collectFor.name}?`}
+          message={`This marks ${plural(collectFor.count, "shift", "shifts")} up to today as collected: ${pkr(collectFor.cash)} in cash.`}
+          confirmLabel="Collect"
+          tone="primary"
+          busy={collecting}
+          onConfirm={() => { void collectAll(); }}
+          onCancel={() => setCollectFor(null)}
+        />
+      )}
+
       {error && <ErrorBanner message={error} onRetry={() => { setActionError(null); void refresh(); }} />}
 
       <main className="max-w-lg mx-auto px-4 py-5 space-y-2">
+        <div className="flex flex-wrap gap-2 pb-1">
+          {FILTERS.map((f) => (
+            <Chip key={f.value} active={filter === f.value} onClick={() => setFilter(f.value)}>
+              {f.label}
+            </Chip>
+          ))}
+          {userFilter && (
+            <Chip active onClick={() => setUserFilter(null)}>
+              {filteredName ?? "One person"} ×
+            </Chip>
+          )}
+        </div>
+
+        {!loading && filter === "uncollected" && heldByPerson.length > 0 && (
+          <Card className="space-y-2">
+            <p className="text-xs text-text-muted">Cash not collected this month</p>
+            {heldByPerson
+              .filter((p) => !userFilter || p.userId === userFilter)
+              .map((p) => (
+                <div key={p.userId} className="flex items-center justify-between gap-3 min-h-11">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">{p.name}</p>
+                    <p className="text-xs text-text-muted">
+                      {pkr(p.cash)} · {plural(p.shifts, "shift", "shifts")}
+                    </p>
+                  </div>
+                  <Button variant="tint" size="sm" onClick={() => { void askCollectAll(p.userId, p.name); }}>
+                    Collect all
+                  </Button>
+                </div>
+              ))}
+          </Card>
+        )}
+
         {loading ? (
           <Spinner />
         ) : rows.length === 0 ? (
-          <EmptyState message="No shift entries for this month" tall />
+          <EmptyState
+            message={allRows.length === 0 ? "No shift entries for this month" : "No entries match this filter"}
+            tall
+          />
         ) : (
           rows.map((row) => {
             const amountReceived = row.cash_received + row.bank_received;
@@ -380,12 +519,11 @@ export default function EntriesClient({ venues, initial, initialMonth }: Props) 
             const expanded = expandedId === row.id;
             const isPending = pendingCollect.has(row.id);
 
-            const expected =
-              row.total_prints * 500 +
-              row.extra_prints * 250 +
-              row.system_prints_500 * 500 +
-              row.system_prints_250 * 250;
+            const expected = expectedFromRow(row);
             const difference = amountReceived - expected;
+            const { price, extra } = entryPrices(row.price_charged, row.extra_price);
+            const reason = reasonLabel(row.variance_reason);
+            const problems = realIssues(row.issues);
 
             return (
               <Card
@@ -434,7 +572,11 @@ export default function EntriesClient({ venues, initial, initialMonth }: Props) 
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
                           {row.cash_collected && <Badge shape="tag">Collected</Badge>}
-                          {(row.last_edited_by || row.audit_count > 1) && <Badge shape="tag" tone="outline">Edited</Badge>}
+                          {isEdited(row) && <Badge shape="tag" tone="outline">Edited</Badge>}
+                          {row.no_sales && <Badge shape="tag" tone="muted">No sales</Badge>}
+                          {reason && (
+                            <Badge shape="tag" tone={row.variance_reason === "short" ? "danger" : "muted"}>{reason}</Badge>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -460,10 +602,10 @@ export default function EntriesClient({ venues, initial, initialMonth }: Props) 
                     </DetailSection>
 
                     <DetailSection title="Prints">
-                      <StatLine label="Total (× PKR 500)" value={`${row.total_prints} · ${pkr(row.total_prints * 500)}`} />
-                      <StatLine label="Extra (× PKR 250)" value={`${row.extra_prints} · ${pkr(row.extra_prints * 250)}`} />
-                      <StatLine label="System @500" value={`${row.system_prints_500} · ${pkr(row.system_prints_500 * 500)}`} />
-                      <StatLine label="System @250" value={`${row.system_prints_250} · ${pkr(row.system_prints_250 * 250)}`} />
+                      <StatLine label={`Total (× ${pkr(price)})`} value={`${row.total_prints} · ${pkr(row.total_prints * price)}`} />
+                      <StatLine label={`Extra (× ${pkr(extra)})`} value={`${row.extra_prints} · ${pkr(row.extra_prints * extra)}`} />
+                      <StatLine label="Outside the app, print price" value={`${row.system_prints_500} · ${pkr(row.system_prints_500 * price)}`} />
+                      <StatLine label="Outside the app, extra price" value={`${row.system_prints_250} · ${pkr(row.system_prints_250 * extra)}`} />
                       <StatLine label="Free prints" value={`${row.free_prints}`} />
                       <StatLine label="Waste prints" value={`${row.waste_prints}`} />
                       <div className="pt-1.5 flex items-center justify-between border-t border-border/70">
@@ -473,7 +615,10 @@ export default function EntriesClient({ venues, initial, initialMonth }: Props) 
                     </DetailSection>
 
                     <DetailSection title="Money">
-                      {row.price_charged !== null && <StatLine label="Price offered" value={pkr(row.price_charged)} />}
+                      {row.no_sales && <StatLine label="No sales today" value="Yes" />}
+                      {row.price_charged === null && (
+                        <StatLine label="Price per print" value={`Not entered (checked at ${pkr(price)})`} />
+                      )}
                       <StatLine label="Cash received" value={pkr(row.cash_received)} />
                       <StatLine label="Bank received" value={pkr(row.bank_received)} />
                       <StatLine label="Total received" value={pkr(amountReceived)} />
@@ -483,7 +628,21 @@ export default function EntriesClient({ venues, initial, initialMonth }: Props) 
                           {difference >= 0 ? "+" : ""}{pkr(difference)}
                         </span>
                       </div>
+                      {reason && (
+                        <StatLine label="Why it's different" value={[reason, row.variance_note].filter(Boolean).join(" · ")} />
+                      )}
                     </DetailSection>
+
+                    {(row.customers_served !== null || row.paper_left !== null || row.issues.length > 0) && (
+                      <DetailSection title="End of shift">
+                        {row.customers_served !== null && <StatLine label="Customers served" value={`${row.customers_served}`} />}
+                        {row.paper_left !== null && <StatLine label="Prints left on the roll" value={`${row.paper_left}`} />}
+                        {row.issues.length > 0 && (
+                          <StatLine label="Problems" value={problems.length ? problems.map(issueLabel).join(", ") : "None"} />
+                        )}
+                        {row.downtime_minutes !== null && <StatLine label="Booth down" value={`${row.downtime_minutes} min`} />}
+                      </DetailSection>
+                    )}
 
                     {row.entry_expenses.length > 0 && (
                       <DetailSection title="Expenses">

@@ -87,16 +87,47 @@ export const MAX_SHIFT_MINUTES = 16 * 60;
 // (+24h). Returns "" when either time is missing, the times are equal, or the
 // shift would be over 16 hours — callers show "Check the times" for that case.
 export function hoursWorked(clockIn: string | null | undefined, clockOut: string | null | undefined): string {
-  if (!clockIn || !clockOut) return "";
-  const [inH, inM] = clockIn.split(":").map(Number);
-  const [outH, outM] = clockOut.split(":").map(Number);
-  if ([inH, inM, outH, outM].some((n) => Number.isNaN(n))) return "";
-  let diff = outH * 60 + outM - (inH * 60 + inM);
-  if (diff < 0) diff += 24 * 60;
-  if (diff <= 0 || diff > MAX_SHIFT_MINUTES) return "";
+  const diff = shiftMinutes(clockIn, clockOut);
+  if (diff === null) return "";
   const h = Math.floor(diff / 60);
   const m = diff % 60;
   if (h === 0) return `${m} min`;
   if (m === 0) return `${h} hrs`;
   return `${h} hrs ${m} min`;
+}
+
+// Length of a shift in minutes, overnight-safe (same rules as hoursWorked).
+// null when either time is missing, the times are equal, or it is over 16 hours.
+export function shiftMinutes(clockIn: string | null | undefined, clockOut: string | null | undefined): number | null {
+  if (!clockIn || !clockOut) return null;
+  const [inH, inM] = clockIn.split(":").map(Number);
+  const [outH, outM] = clockOut.split(":").map(Number);
+  if ([inH, inM, outH, outM].some((n) => Number.isNaN(n))) return null;
+  let diff = outH * 60 + outM - (inH * 60 + inM);
+  if (diff < 0) diff += 24 * 60;
+  if (diff <= 0 || diff > MAX_SHIFT_MINUTES) return null;
+  return diff;
+}
+
+// 0 = Monday … 6 = Sunday for a "YYYY-MM-DD" calendar date (no timezone involved).
+export function weekdayMon0(date: string): number {
+  const [y, m, d] = date.split("-").map(Number);
+  return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+}
+
+// Whole days from `a` to `b` ("YYYY-MM-DD"); positive when b is later.
+export function daysBetween(a: string, b: string): number {
+  const [ay, am, ad] = a.split("-").map(Number);
+  const [by, bm, bd] = b.split("-").map(Number);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86_400_000);
+}
+
+// A timestamp (ISO string) as its calendar date in Asia/Karachi, "YYYY-MM-DD".
+export function karachiDateOf(timestamp: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(timestamp));
 }

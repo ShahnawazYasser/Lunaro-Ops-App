@@ -1,23 +1,25 @@
 import { redirect } from "next/navigation";
 import { getVerifiedSession } from "@/lib/auth";
-import { supabaseAdmin } from "@/lib/supabase/server";
+import { getCashHeld, getStaffVenues } from "@/lib/data/entries";
 import EntryClient from "./EntryClient";
+
+export const preferredRegion = "sin1";
 
 export default async function EntryPage() {
   const session = await getVerifiedSession();
   if (!session) redirect("/login");
 
-  const { data: venues } = await supabaseAdmin
-    .from("venues")
-    .select("id, name")
-    .eq("active", true)
-    .eq("collects_payments", false) // staff never log at payout venues (Lanes)
-    .order("name");
+  const [venues, holding] = await Promise.all([
+    getStaffVenues(),
+    // The line is a nice-to-have: if it can't load, the form still works.
+    getCashHeld(session.userId).catch(() => ({ amount: 0, shifts: 0 })),
+  ]);
 
   return (
     <EntryClient
       user={{ id: session.userId, name: session.name, role: session.role }}
-      venues={venues ?? []}
+      venues={venues}
+      holding={holding}
     />
   );
 }
