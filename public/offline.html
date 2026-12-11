@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1929">
+<title>Offline · Lunaro Ops</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    background: #0B1929; color: #E8EFF5;
+    font-family: ui-sans-serif, "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .card {
+    max-width: 360px; width: 100%; text-align: center;
+    background: #16293D; border: 1px solid rgba(200,212,224,.12);
+    border-radius: 20px; padding: 32px 24px;
+  }
+  .mark {
+    width: 48px; height: 48px; margin: 0 auto 16px; border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 24px; color: #060F1A;
+    background: linear-gradient(135deg, #E6C76A 0%, #C9A84C 55%, #8F7530 100%);
+  }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { font-size: 14px; line-height: 20px; color: #8A9BAD; margin: 0 0 24px; }
+  a {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; padding: 0 20px; border-radius: 12px;
+    background: #C9A84C; color: #0B1929; font-weight: 600; font-size: 14px; text-decoration: none;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="mark" aria-hidden="true">L</div>
+    <h1>You're offline</h1>
+    <p>Your entries are safe. Reconnect to continue.</p>
+    <a href="/">Try again</a>
+  </div>
+</body>
+</html>

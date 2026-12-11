@@ -23,10 +23,19 @@ export const metadata: Metadata = {
   icons: {
     apple: "/apple-touch-icon.png",
   },
+  // iPhone "Add to Home Screen": full screen, dark status bar over the app.
+  appleWebApp: {
+    capable: true,
+    title: "Lunaro Ops",
+    statusBarStyle: "black-translucent",
+  },
 };
 
 export const viewport: Viewport = {
   themeColor: "#0B1929",
+  // Lets the app draw under the notch/home bar; globals.css pads by the
+  // safe-area insets so nothing ends up hidden behind them.
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

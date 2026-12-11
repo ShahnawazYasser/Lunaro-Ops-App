@@ -45,6 +45,12 @@ html {
 
 body {
   min-height: 100%;
+  /* Installed on a phone the app runs edge to edge (viewport-fit=cover):
+     keep content clear of the notch, status bar and rounded corners. The
+     bottom inset is handled by the shell's bottom bar and page padding. */
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   background-color: #0B1929;
   color: #E8EFF5;
   font-family: var(--font-body);

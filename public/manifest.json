@@ -1,8 +1,14 @@
 {
+  "id": "/",
   "name": "Lunaro Ops",
   "short_name": "Lunaro Ops",
+  "description": "Daily shift reports, expenses and the money dashboard for the Lunaro photobooth team.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
+  "lang": "en-PK",
+  "categories": ["business", "productivity"],
   "background_color": "#0B1929",
   "theme_color": "#0B1929",
   "icons": [
@@ -23,6 +29,20 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Daily entry",
+      "short_name": "Entry",
+      "url": "/entry",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "My entries",
+      "short_name": "My entries",
+      "url": "/my-entries",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }
