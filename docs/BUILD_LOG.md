@@ -1246,6 +1246,15 @@ check below is `tsc`, `eslint`, `npm run build` (placeholder env, as CI does) pl
 - "Updated to the latest version" toast when a new service worker takes over. Middleware skips `offline.html`, `screenshots/`, `.well-known/`.
 - Not done: 17b (optional extras) and 17c (Android APK, a manual step).
 
+**Fix — booking status and staff payback (2026-12-13, branch `claude/fix-booking-status-staff-payback-asb072`)**
+- Bookings: a past event with money still owed showed "completed". It now shows a red "payment due" badge (display only; the derived
+  `status` is unchanged, `balance_due > 0` decides). Notes now read "Note: …" — the "100,000 left" seen on the Knot card was its own note text.
+- Owed to staff: the dashboard counts pending staff-paid rows from **all months**, but its link opened `/expenses` on the current month only,
+  so older rows (the alert only counts rows over 14 days old) could never be seen there. New `/expenses?paidBy=owed` ("Not paid back" chip,
+  `getOwedExpenses`, `GET /api/expenses?paidBy=owed`, owner only, no month) lists every pending staff row from any month, oldest first, with
+  the usual mark-paid toggle. Both dashboard links point there. The owed query now also excludes draws explicitly (draws are company-paid,
+  so no number changes). No DB change.
+
 ### In progress
 - **Chunks 15, 10, 16 and 17a are merged to `master`** (PR #2, 2026-12-12); `db/migration_entry_quality.sql` was applied to production first.
   Owed: the browser/phone checks listed in PR #2 against the live app. Not done: 17b (optional), 17c (APK, manual), manifest screenshots.

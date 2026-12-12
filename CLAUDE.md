@@ -189,7 +189,7 @@ yet confirmed: the browser checks for Chunks 13 and 14 and the Chunk 13 cleanup 
    by venue, sales by day, best days, revenue/expense mix, prints, shortfalls, team, next 7 days.
 6. `/entries` — owner log: filters (`?filter=uncollected|short|edited|no_sales`, `?user=`), collect all per person, detail,
    cash-collected toggle, edit, delete, change history.
-7. `/expenses` — owner money-out: log, filter, mark paid back, delete.
+7. `/expenses` — owner money-out: log, filter, mark paid back, delete; `?paidBy=owed` ("Not paid back") lists pending staff rows from every month.
 8. `/attendance` — derived present/absent with owner overrides.
 9. `/bookings` — paid client events (advance/final payments, cancel, edit, delete).
 10. `/payouts` — venue payout cycles (Lanes): gross, rent deducted, received, manual due date.

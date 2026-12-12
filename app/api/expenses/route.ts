@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession, dbError, dataError, fail } from "@/lib/api";
-import { getExpenses, type ExpenseFilters } from "@/lib/data/expenses";
+import { getExpenses, getOwedExpenses, type ExpenseFilters } from "@/lib/data/expenses";
 import { isIsoDate, isMonth, isUuid, money, str } from "@/lib/validate";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { isCategory, isEmployeeCategory } from "@/lib/categories";
@@ -16,7 +16,7 @@ export const preferredRegion = "sin1";
 // Either way the row is always an expense in P&L, in the month of
 // expense_date — marking it paid never moves it between months.
 
-// ── GET /api/expenses?month=2026-08&paidBy=all|company|employee&userId=… ──
+// ── GET /api/expenses?month=2026-08&paidBy=all|company|employee|owed&userId=… ──
 //
 // Any authenticated user. Employees only ever receive their own
 // employee-paid rows, whatever the query params say — enforced here, not in
@@ -31,6 +31,19 @@ export async function GET(request: NextRequest) {
   const userId = searchParams.get("userId");
   if (userId !== null && userId !== "all" && !isUuid(userId)) {
     return NextResponse.json({ error: "Invalid userId" }, { status: 400 });
+  }
+
+  // paidBy=owed (owner only): every staff expense not yet paid back, from any
+  // month. The month is ignored, since the dashboard's figure spans all months.
+  if (paidBy === "owed") {
+    if (session.role !== "owner") {
+      return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+    }
+    try {
+      return NextResponse.json(await getOwedExpenses(userId ?? "all"));
+    } catch (e) {
+      return dataError(e);
+    }
   }
 
   if (!month || !isMonth(month)) {

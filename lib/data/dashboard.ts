@@ -298,6 +298,7 @@ export async function getDashboard(month: string): Promise<DashboardResponse> {
     supabaseAdmin
       .from("expenses")
       .select("amount, expense_date, payer_user_id, payer:users!expenses_payer_user_id_fkey(name)")
+      .eq("is_owner_draw", false)
       .eq("paid_by", "employee")
       .eq("reimbursement_status", "pending"),
 
@@ -695,7 +696,7 @@ export async function getDashboard(month: string): Promise<DashboardResponse> {
       tone: "gold",
       title: `${plural(staleOwedCount, "staff expense", "staff expenses")} waiting over 2 weeks`,
       detail: `${pkr(staleOwedTotal)} to pay back`,
-      href: "/expenses?paidBy=employee",
+      href: "/expenses?paidBy=owed",
     });
   }
 
