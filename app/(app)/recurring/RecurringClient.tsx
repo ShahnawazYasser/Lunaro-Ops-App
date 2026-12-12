@@ -14,6 +14,7 @@ import Toast, { type ToastState } from "@/components/Toast";
 import { CATEGORIES, type Category } from "@/lib/categories";
 import { pkr } from "@/lib/format";
 import { invalidate } from "@/lib/useMonthData";
+import VenueSettings, { type VenueSetting } from "./VenueSettings";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -21,6 +22,7 @@ interface Venue { id: string; name: string }
 
 interface Props {
   venues: Venue[];
+  venueSettings: VenueSetting[];
 }
 
 // Matches the SELECT in GET /api/recurring.
@@ -182,7 +184,7 @@ function RecurringForm({
 
 // ── Main component ─────────────────────────────────────────────────────────
 
-export default function RecurringClient({ venues }: Props) {
+export default function RecurringClient({ venues, venueSettings }: Props) {
   const [rows, setRows] = useState<RecurringRow[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
@@ -427,6 +429,16 @@ export default function RecurringClient({ venues }: Props) {
             ))
           )}
         </section>
+        {venueSettings.length > 0 && (
+          <VenueSettings
+            venues={venueSettings}
+            onSaved={(m) => {
+              showToast("success", m);
+              invalidate(["dashboard:"]);
+            }}
+            onError={(m) => showToast("error", m)}
+          />
+        )}
       </main>
 
       <InputStyles />

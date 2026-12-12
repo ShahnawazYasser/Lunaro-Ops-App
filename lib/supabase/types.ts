@@ -68,6 +68,7 @@ export interface Database {
           active: boolean;
           collects_payments: boolean;
           default_price: number | null;
+          paper_reorder_at: number | null;
         };
         Insert: {
           id: string;
@@ -76,6 +77,7 @@ export interface Database {
           active?: boolean;
           collects_payments?: boolean;
           default_price?: number | null;
+          paper_reorder_at?: number | null;
         };
         Update: {
           id?: string;
@@ -84,6 +86,7 @@ export interface Database {
           active?: boolean;
           collects_payments?: boolean;
           default_price?: number | null;
+          paper_reorder_at?: number | null;
         };
         Relationships: [];
       };
@@ -113,6 +116,16 @@ export interface Database {
           last_edited_at: string | null;
           created_at: string;
           updated_at: string;
+          // Chunk 15a — price of an extra print (null = half of price_charged)
+          extra_price: number | null;
+          no_sales: boolean;
+          variance_reason: "discount" | "free_given" | "short" | "tip_or_extra" | "event_prepaid" | "other" | null;
+          variance_note: string | null;
+          // Chunk 15b — optional end-of-shift report
+          customers_served: number | null;
+          paper_left: number | null;
+          issues: string[];
+          downtime_minutes: number | null;
         };
         Insert: {
           id?: string;
@@ -138,6 +151,14 @@ export interface Database {
           last_edited_at?: string | null;
           created_at?: string;
           updated_at?: string;
+          extra_price?: number | null;
+          no_sales?: boolean;
+          variance_reason?: "discount" | "free_given" | "short" | "tip_or_extra" | "event_prepaid" | "other" | null;
+          variance_note?: string | null;
+          customers_served?: number | null;
+          paper_left?: number | null;
+          issues?: string[];
+          downtime_minutes?: number | null;
         };
         Update: {
           id?: string;
@@ -162,6 +183,14 @@ export interface Database {
           last_edited_by?: string | null;
           last_edited_at?: string | null;
           updated_at?: string;
+          extra_price?: number | null;
+          no_sales?: boolean;
+          variance_reason?: "discount" | "free_given" | "short" | "tip_or_extra" | "event_prepaid" | "other" | null;
+          variance_note?: string | null;
+          customers_served?: number | null;
+          paper_left?: number | null;
+          issues?: string[];
+          downtime_minutes?: number | null;
         };
         Relationships: [
           {

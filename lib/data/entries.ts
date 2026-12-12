@@ -17,7 +17,7 @@ export async function getEntries(month: string) {
       free_prints, waste_prints, price_charged, cash_received, bank_received,
       clock_in, clock_out, notes, cash_collected, cash_collected_at,
       last_edited_by, last_edited_at,
-      created_at,
+      created_at, extra_price, no_sales, variance_reason, variance_note, customers_served, paper_left, issues, downtime_minutes,
       users!shift_entries_user_id_fkey!inner(name),
       venues!inner(name),
       entry_expenses:expenses(description, amount, category)
@@ -57,7 +57,7 @@ export async function getMyEntries(userId: string, month: string) {
         total_prints, extra_prints, system_prints_500, system_prints_250,
         free_prints, waste_prints, price_charged, cash_received, bank_received,
         clock_in, clock_out, notes, cash_collected, cash_collected_at,
-        last_edited_by, last_edited_at, created_at,
+        last_edited_by, last_edited_at, created_at, extra_price, no_sales, variance_reason, variance_note, customers_served, paper_left, issues, downtime_minutes,
         venues!inner(name),
         entry_expenses:expenses(description, amount, category)
       `)
@@ -97,4 +97,31 @@ export async function getMyEntries(userId: string, month: string) {
   const availableMonths = [...new Set((datesRes.data ?? []).map((r) => r.entry_date.slice(0, 7)))];
 
   return { entries, summary, availableMonths };
+}
+
+// Cash a person has received on shifts and not yet handed to the owner, across
+// every month. Used for the "You are holding" line on the entry screen.
+export async function getCashHeld(userId: string): Promise<{ amount: number; shifts: number }> {
+  const { data, error } = await supabaseAdmin
+    .from("shift_entries")
+    .select("cash_received")
+    .eq("user_id", userId)
+    .eq("cash_collected", false)
+    .gt("cash_received", 0);
+  check(error);
+  const rows = data ?? [];
+  return { amount: rows.reduce((s, r) => s + r.cash_received, 0), shifts: rows.length };
+}
+
+// Venues staff can log shifts at (active, never a payout venue such as Lanes),
+// with the usual price that pre-fills the form.
+export async function getStaffVenues(): Promise<{ id: string; name: string; defaultPrice: number | null }[]> {
+  const { data, error } = await supabaseAdmin
+    .from("venues")
+    .select("id, name, default_price")
+    .eq("active", true)
+    .eq("collects_payments", false)
+    .order("name");
+  check(error);
+  return (data ?? []).map((v) => ({ id: v.id, name: v.name, defaultPrice: v.default_price }));
 }

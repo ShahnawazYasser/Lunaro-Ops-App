@@ -12,10 +12,11 @@ import Toast, { type ToastState } from "@/components/Toast";
 import EmptyState from "@/components/EmptyState";
 import { StatLine, DetailSection } from "@/components/RowList";
 import ShiftEntryForm, {
-  type ShiftEntryFormValues,
+  rowToFormValues,
   type ShiftEntryPayload,
   type Venue,
 } from "@/components/ShiftEntryForm";
+import { expectedFromRow, issueLabel, realIssues, reasonLabel } from "@/lib/shift";
 import { currentMonthInKarachi, formatDate, formatMonthLabel, hoursWorked } from "@/lib/dates";
 import { pkr } from "@/lib/format";
 import { fetchJson, invalidate, useMonthData } from "@/lib/useMonthData";
@@ -42,6 +43,14 @@ interface MyEntry {
   free_prints: number;
   waste_prints: number;
   price_charged: number | null;
+  extra_price: number | null;
+  no_sales: boolean;
+  variance_reason: string | null;
+  variance_note: string | null;
+  customers_served: number | null;
+  paper_left: number | null;
+  issues: string[];
+  downtime_minutes: number | null;
   cash_received: number;
   bank_received: number;
   clock_in: string | null;
@@ -76,32 +85,6 @@ function whyNotEditable(row: MyEntry): string {
   if (row.collected) return "Already collected. Ask the owner if something is wrong.";
   if (row.last_edited_by) return "The owner has edited this entry.";
   return "Older than 7 days.";
-}
-
-function rowToFormValues(row: MyEntry): ShiftEntryFormValues {
-  const expenses = row.entry_expenses.map((e) => ({
-    description: e.description ?? "",
-    amount: String(e.amount),
-    category: e.category,
-  }));
-  return {
-    entryDate: row.entry_date,
-    clockIn: row.clock_in?.slice(0, 5) ?? "",
-    clockOut: row.clock_out?.slice(0, 5) ?? "",
-    venueId: row.venue_id,
-    eventName: row.event_name ?? "",
-    totalPrints: String(row.total_prints),
-    extraPrints: String(row.extra_prints),
-    systemPrints500: String(row.system_prints_500),
-    systemPrints250: String(row.system_prints_250),
-    freePrints: String(row.free_prints),
-    wastePrints: String(row.waste_prints),
-    priceCharged: row.price_charged !== null ? String(row.price_charged) : "",
-    cashReceived: String(row.cash_received),
-    bankReceived: String(row.bank_received),
-    notes: row.notes ?? "",
-    expenses: expenses.length > 0 ? expenses : [{ description: "", amount: "", category: "Operational" }],
-  };
 }
 
 function Skeleton() {
@@ -175,7 +158,7 @@ export default function MyEntriesClient({ user, venues, initial, initialMonth }:
 
   // The edit form needs the entry's own venue even if it is no longer in the staff list.
   const formVenues = (row: MyEntry): Venue[] =>
-    venues.some((v) => v.id === row.venue_id) ? venues : [...venues, { id: row.venue_id, name: row.venues.name }];
+    venues.some((v) => v.id === row.venue_id) ? venues : [...venues, { id: row.venue_id, name: row.venues.name, defaultPrice: null }];
 
   return (
     <div className="bg-bg text-text">
@@ -189,6 +172,7 @@ export default function MyEntriesClient({ user, venues, initial, initialMonth }:
             submitLabel="Save changes"
             submittingLabel="Saving…"
             submitting={saving}
+            mode="staff"
             dateReadOnly
             onSubmit={(payload) => saveEdit(editing, payload)}
             onError={(msg) => showToast("error", msg)}
@@ -270,10 +254,35 @@ export default function MyEntriesClient({ user, venues, initial, initialMonth }:
                             <StatLine label="Wasted" value={`${row.waste_prints}`} />
                           </DetailSection>
                           <DetailSection title="Money">
+                            {row.no_sales && <StatLine label="No sales today" value="Yes" />}
+                            <StatLine label="Should have collected" value={pkr(expectedFromRow(row))} />
                             <StatLine label="Cash received" value={pkr(row.cash_received)} />
                             <StatLine label="Bank received" value={pkr(row.bank_received)} />
                             <StatLine label="Total received" value={pkr(received)} />
+                            {row.variance_reason && (
+                              <StatLine
+                                label="Why it's different"
+                                value={[reasonLabel(row.variance_reason), row.variance_note].filter(Boolean).join(" · ")}
+                              />
+                            )}
                           </DetailSection>
+                          {(row.customers_served !== null || row.paper_left !== null || row.issues.length > 0) && (
+                            <DetailSection title="End of shift">
+                              {row.customers_served !== null && (
+                                <StatLine label="Customers served" value={`${row.customers_served}`} />
+                              )}
+                              {row.paper_left !== null && <StatLine label="Prints left on the roll" value={`${row.paper_left}`} />}
+                              {row.issues.length > 0 && (
+                                <StatLine
+                                  label="Problems"
+                                  value={realIssues(row.issues).length ? realIssues(row.issues).map(issueLabel).join(", ") : "None"}
+                                />
+                              )}
+                              {row.downtime_minutes !== null && (
+                                <StatLine label="Booth down" value={`${row.downtime_minutes} min`} />
+                              )}
+                            </DetailSection>
+                          )}
                           {row.entry_expenses.length > 0 && (
                             <DetailSection title="Expenses">
                               {row.entry_expenses.map((exp, i) => (

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cx } from "./cx";
+import { clearAllEntryDrafts } from "@/lib/entry-draft";
+import InstallCard, { useInstallPrompt } from "./InstallPrompt";
 
 interface NavItem {
   href: string;
@@ -115,6 +117,12 @@ const IconMore = () => (
     <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="2.6" />
   </Icon>
 );
+const IconInstall = () => (
+  <Icon>
+    <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+    <path d="M12 7.5v7M9 11.5l3 3 3-3" />
+  </Icon>
+);
 const IconLogout = () => (
   <Icon>
     <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
@@ -168,6 +176,7 @@ export default function AppShell({
 }) {
   const pathname = usePathname();
   const isOwner = role === "owner";
+  const install = useInstallPrompt();
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The sheet is tied to the path it was opened on, so any route change
   // closes it without needing an effect.
@@ -176,6 +185,8 @@ export default function AppShell({
   const setMoreOpen = (open: boolean) => setMoreOpenAt(open ? pathname : null);
 
   const handleLogout = useCallback(async () => {
+    // An unsent shift entry stays in this tab only until sign-out.
+    clearAllEntryDrafts();
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.href = "/login";
   }, []);
@@ -233,6 +244,7 @@ export default function AppShell({
         </nav>
 
         <div className="mt-auto mb-2">
+          {install.available && <InstallRow onClick={install.install} />}
           <SidebarRow item={CHANGE_PIN} active={pathname === CHANGE_PIN.href} />
         </div>
         <div className="flex items-center gap-3 rounded-xl bg-surface-inset p-2">
@@ -279,13 +291,14 @@ export default function AppShell({
             className="absolute inset-0 bg-bg-deep/60"
             onClick={() => setMoreOpen(false)}
           />
-          <div className="glass absolute inset-x-0 bottom-0 rounded-t-[20px] px-4 pb-8 pt-3">
+          <div className="glass absolute inset-x-0 bottom-0 rounded-t-[20px] px-4 pb-[calc(32px+env(safe-area-inset-bottom))] pt-3">
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" />
             <div className="flex flex-col gap-1">
               {moreItems.map((item) => (
                 <SidebarRow key={item.href} item={item} active={pathname === item.href} />
               ))}
               <div className="my-2 h-px bg-border" />
+              {install.available && <InstallRow onClick={() => { setMoreOpen(false); install.install(); }} />}
               <SidebarRow item={CHANGE_PIN} active={false} />
               <button
                 onClick={() => { void handleLogout(); }}
@@ -301,8 +314,25 @@ export default function AppShell({
         </div>
       )}
 
-      <div className="min-h-screen pb-24 lg:pl-[296px]">{children}</div>
+      <InstallCard state={install} />
+
+      <div className="min-h-screen pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-24 lg:pl-[296px]">{children}</div>
     </>
+  );
+}
+
+function InstallRow({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-text-muted transition-colors duration-150 hover:text-text"
+    >
+      <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-surface-inset">
+        <IconInstall />
+      </span>
+      Install app
+    </button>
   );
 }
 

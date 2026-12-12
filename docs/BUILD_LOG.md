@@ -15,7 +15,7 @@ of this file is the old "Architecture Summary (as of Chunk 10)", kept for refere
 
 _(Update this section at the end of every phase before ending the session.)_
 
-**Last updated:** 2026-11-25 (Chunk 13: 13a dashboard maths, 13b fixed costs + venue flags, 13c entry save/delete/time — all three migrations applied; branch `chunk-13c-entry-save`, NOT yet merged/deployed). Live — 2026-07-01: Phase 5 (deploy + harden) and all 3
+**Last updated:** 2026-12-11 (Chunks 15, 10, 16, 17a on a branch, see the end of Completed). Before that, 2026-11-25 (Chunk 13: 13a dashboard maths, 13b fixed costs + venue flags, 13c entry save/delete/time — all three migrations applied; branch `chunk-13c-entry-save`, NOT yet merged/deployed). Live — 2026-07-01: Phase 5 (deploy + harden) and all 3
 PWA parts (manifest/icons, service worker, final verification) are done
 and confirmed working, including all 4 real-device checks (browser
 regression, phone install, installed-app data freshness, console check).
@@ -1207,7 +1207,48 @@ as prior phases). `bookings` confirmed empty and both test months'
 
 **Chunk 14 shipped 2026-11-25:** 14a+14b+14c merged to `master` as `affcbfa` and pushed (Vercel auto-deploys from `master`).
 
+**Chunks 15, 10, 16 and 17a — built overnight 2026-12-11 on branch `claude/project-thread-hborrv`, one draft PR, NOT merged**
+Built in the prompt-pack order 15, 10, 16, 17. Nothing was run against the database (no `.env.local` in the build container), so every
+check below is `tsc`, `eslint`, `npm run build` (placeholder env, as CI does) plus pure-function scripts. Browser and data checks are owed.
+
+**Chunk 15 — Entry form quality checks** (`db/migration_entry_quality.sql` — written, **NOT applied**; additive only)
+- New `shift_entries` columns: `extra_price`, `no_sales`, `variance_reason` (discount, free_given, short, tip_or_extra, event_prepaid,
+  other), `variance_note`, `customers_served`, `paper_left`, `issues text[]`, `downtime_minutes`; `venues.paper_reorder_at`. `save_shift_entry` and
+  `log_entry_change` replaced (backward compatible: old payloads still save); partial index on uncollected cash.
+- "Should have collected" now uses the entry's own price: `(total + sys500) × price + (extra + sys250) × extra price`, where price =
+  `price_charged` (old rows: PKR 500) and extra price defaults to half the price (`lib/shift.ts`). Still only a comparison, never revenue.
+- Form (`ShiftEntryForm`): venue first, price pre-filled from the venue's default, inline errors, a "No sales" switch, "Check the money" with
+  "Why is it different?" chips when the gap is over PKR 500 (Short and Other need a note), an "unusual" confirm, an End of shift section
+  (customers, prints left, problems, downtime), and a draft kept in this tab until saved or sign-out.
+- **Behaviour change:** staff can now log today or yesterday (was 2 days back). The owner's edit from Entries uses lenient rules.
+- `/entry` shows "You are holding PKR X from N shifts". Owner Entries: filters Not collected / Short / Edited / No sales (also `?filter=` and
+  `?user=` in the address), "Collect all" per person (`/api/entries/collect`, preview then confirm). Fixed costs screen: venue print price and
+  paper warning level (`PATCH /api/venues/[id]`).
+
+**Chunk 10 — By venue (dashboard)**
+- `lib/dashboard-math.ts` holds the money rules as pure functions (`computeMoney`, `venueBreakdown`, `percentChange`); `getDashboard` loads rows
+  and calls it for this month and last month. Booking money is shown under the `event` venue; payout rent counts against the payout venue.
+- Each venue: revenue, expenses, depreciation, profit, shifts/hours or payouts, per shift and per hour. "Share out common costs" splits costs
+  with no venue (and depreciation of assets with no venue) by shifts worked; the choice is remembered on the device. A shared-costs card shows
+  venue profit − shared costs = net profit. Checked with a script: venue profits − shared costs equal net profit, and the split adds up.
+
+**Chunk 16 — Dashboard insights**
+- New fields on the one `getDashboard` call: needs-attention list (max 6), change vs last month, cash to collect (all months), client balances
+  (past events up to 120 days back), next 7 days, shortfalls and unexplained gaps, prints mix, best weekdays, team table (late = logged more than
+  a day after the shift), paper warnings, machine downtime. The fixed-costs and rent banners now live in the needs-attention list; "Count them"
+  works in place. `/expenses?paidBy=employee` opens on staff expenses.
+
+**Chunk 17a — Phone app polish**
+- Manifest: id, scope, description, portrait, `en-PK`, categories, shortcuts. **Screenshots left out** until real images exist in `public/screenshots/`.
+- Install card (Android Install / iPhone Share steps, hidden when installed, "Not now" for 30 days) and an "Install app" menu row.
+- iPhone home-screen metadata, `viewport-fit=cover`, safe-area padding. `sw.js` is now `lunaro-shell-v2`: pre-caches `/offline.html` and shows it
+  only when a page load fails with no connection. Pages and `/api/*` are still never cached, and there is still no offline queue.
+- "Updated to the latest version" toast when a new service worker takes over. Middleware skips `offline.html`, `screenshots/`, `.well-known/`.
+- Not done: 17b (optional extras) and 17c (Android APK, a manual step).
+
 ### In progress
+- **Chunks 15, 10, 16 and 17a are merged to `master`** (PR #2, 2026-12-12); `db/migration_entry_quality.sql` was applied to production first.
+  Owed: the browser/phone checks listed in PR #2 against the live app. Not done: 17b (optional), 17c (APK, manual), manifest screenshots.
 - **Chunks 11a, 11b, 13 and 14 are merged to `master`** (`3ce871a`, `620946c`, `6f191c4`, `affcbfa`). Still owed (never confirmed in this log): the Chunk 13
   cleanup SQL (delete the stray `payout_cycles` row for venue `event`; the `solos` shift entry + venue); a browser/phone click-through of Chunk 13
   (month switcher = one request, "Count them", `/entry` hides Lanes, overnight shift, notes, delete entry); write-verification of `save_shift_entry` and the

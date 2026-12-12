@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireOwner, fail, dbError } from "@/lib/api";
-import { entryRecord, parseEntryBody } from "@/lib/entry-input";
+import { checkEntryRules, entryRecord, parseEntryBody } from "@/lib/entry-input";
 import { todayInKarachi } from "@/lib/dates";
 import { isUuid } from "@/lib/validate";
 import { supabaseAdmin, supabaseAsActor } from "@/lib/supabase/server";
@@ -33,6 +33,10 @@ export async function PUT(
   const parsed = parseEntryBody(raw);
   if (!parsed.ok) return fail(400, parsed.error);
   const body = parsed.value;
+  // Owner edits: old rows may lack clock times or a reason, so only the
+  // consistency rules apply here (no invalid reason, no half-"no sales" entry).
+  const ruleError = checkEntryRules(body, false);
+  if (ruleError) return fail(400, ruleError);
 
   if (body.entryDate > todayInKarachi()) return fail(400, "The date can't be in the future.");
 

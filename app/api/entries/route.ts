@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireOwner, requireSession, fail, dbError, dataError } from "@/lib/api";
 import { getEntries } from "@/lib/data/entries";
-import { EDIT_WINDOW_DAYS, entryRecord, parseEntryBody } from "@/lib/entry-input";
+import { EDIT_WINDOW_DAYS, STAFF_BACKDATE_DAYS, checkEntryRules, entryRecord, parseEntryBody } from "@/lib/entry-input";
 import { supabaseAdmin, supabaseAsActor } from "@/lib/supabase/server";
 import { addDays, formatDate, todayInKarachi } from "@/lib/dates";
 import { isMonth, isUuid } from "@/lib/validate";
@@ -40,6 +40,8 @@ export async function POST(request: NextRequest) {
 
   const parsed = parseEntryBody(raw);
   if (!parsed.ok) return fail(400, parsed.error);
+  const ruleError = checkEntryRules(parsed.value, true);
+  if (ruleError) return fail(400, ruleError);
   const { entryDate, venueId, expenses } = parsed.value;
 
   const userId = session.userId;
@@ -82,11 +84,11 @@ export async function POST(request: NextRequest) {
     }
     existingId = own.id;
   } else {
-    // ── New entry: date window (Asia/Karachi). Employees: today or up to
-    // 2 days back. Owner: any past date. Nobody: the future. ──
+    // ── New entry: date window (Asia/Karachi). Employees: today or
+    // yesterday. Owner: any past date. Nobody: the future. ──
     if (entryDate > today) return fail(400, "The date can't be in the future.");
-    if (session.role !== "owner" && entryDate < addDays(today, -2)) {
-      return fail(400, "You can only log today or the last 2 days. Ask the owner to add older entries.");
+    if (session.role !== "owner" && entryDate < addDays(today, -STAFF_BACKDATE_DAYS)) {
+      return fail(400, "You can only log today or yesterday. Ask the owner to add older entries.");
     }
 
     // One row per user + date + venue (migration_entry_audit.sql). A second

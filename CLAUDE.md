@@ -36,13 +36,17 @@ Notation: `col type [flags] — note`. RLS is on everywhere; only `venues` has a
 users            id uuid pk · name text unique · role 'employee'|'owner' · pin_hash text (bcrypt, never sent) ·
                  created_at · active bool · must_set_pin bool · pin_changed_at · session_version int
 venues           id text pk ('tc','solos','lanes','event',…) · name · location · active bool ·
-                 collects_payments bool (venue collects the money and pays us out: Lanes) · default_price numeric(8,2)
+                 collects_payments bool (venue collects the money and pays us out: Lanes) · default_price numeric(8,2) ·
+                 paper_reorder_at int (dashboard warns at or below; Chunk 15)
 shift_entries    id · user_id→users · entry_date · venue_id→venues · UNIQUE(user_id,entry_date,venue_id)
-                 total_prints (×500) · extra_prints (×250) · system_prints_500 · system_prints_250 ·
+                 total_prints · extra_prints · system_prints_500 · system_prints_250 ·
                  free_prints / waste_prints (tracking only) · cash_received · bank_received numeric(10,2) ·
                  clock_in time · clock_out time · event_name · notes (≤300) · created_at · updated_at ·
                  cash_collected bool · cash_collected_at · last_edited_by→users · last_edited_at ·
-                 price_charged numeric(8,2) (informational, never revenue)
+                 price_charged numeric(8,2) · extra_price numeric(8,2) (prices the entry is checked against, never revenue) ·
+                 no_sales bool · variance_reason text (discount|free_given|short|tip_or_extra|event_prepaid|other) ·
+                 variance_note · customers_served int · paper_left int · issues text[] · downtime_minutes int
+                 (Chunk 15 columns: db/migration_entry_quality.sql — applied to production 2026-12-12)
 expenses         id · expense_date · category text (app-enforced) · amount >0 · description (nullable) · receipt_url ·
                  paid_by 'company'|'employee' · payer_user_id→users · reimbursement_status 'pending'|'paid' ·
                  related_user_id→users (who it is about) · shift_entry_id→shift_entries (cascade) · venue_id→venues ·
@@ -118,18 +122,23 @@ explicit `weight` list** (it breaks Turbopack dev). `.glass` must stay inside `@
   (`users!shift_entries_user_id_fkey`, `users!expenses_payer_user_id_fkey`, …) or it fails with PGRST201. Audit every
   `select()` that embeds a table before adding a new FK to it.
 - **PWA:** `public/sw.js` is hand-written (next-pwa needs webpack; this is Turbopack): cache-first only for
-  `/_next/static/*`, the manifest/icons and script/style/font requests; **`/api/*` and pages are never intercepted**; no
-  offline queue; registered in production only; served `no-cache`. Placeholder "L" icons await a real logo.
+  `/_next/static/*`, the manifest/icons and script/style/font requests; **`/api/*` is never intercepted and pages are
+  never cached** — a page load goes to the network and only a failed one (no connection) gets the pre-cached
+  `/offline.html`; no offline queue; registered in production only; served `no-cache`; bump `SHELL_CACHE` when it
+  changes. `components/InstallPrompt.tsx` (install card + "Install app" row); `viewport-fit=cover`, so keep fixed UI
+  clear of `env(safe-area-inset-*)`. Placeholder "L" icons await a real logo; manifest screenshots await real images.
 
 ## Money and business rules (permanent contracts)
-- **Shift money:** expected = `total×500 + extra×250 + sys500×500 + sys250×250` — only a "should have collected"
-  comparison. Real shift revenue = `cash_received + bank_received`. Free/waste prints and `price_charged` never touch
-  any money figure. Shift net = received − that shift's expenses.
+- **Shift money:** expected = `(total + sys500) × price + (extra + sys250) × extra price` (`lib/shift.ts`; price =
+  `price_charged`, PKR 500 for old rows; extra price = `extra_price`, else half the price) — only a "should have
+  collected" comparison. A gap over PKR 500 needs `variance_reason` (Short/Other need a note) unless `no_sales`. Real
+  shift revenue = `cash_received + bank_received`. Free/waste prints and the prices never touch any money figure.
+  Shift net = received − that shift's expenses.
 - **Collected lock:** once `cash_collected` or `last_edited_by` is set, the employee path rejects changes (409 "This entry
   has been finalized by the owner. Contact them to make changes."). The owner `PUT /api/entries/[id]` is the sanctioned
   bypass (sets `last_edited_*`, never changes `entry_date`/`user_id`). `DELETE` is owner-only via `supabaseAsActor`.
 - **Staff entries:** `POST /api/entries` without `entryId` creates (409 if user+date+venue exists); with `entryId` it
-  edits their own unlocked row within 7 days (`EDIT_WINDOW_DAYS`). New entries: staff today or 2 days back, owner any
+  edits their own unlocked row within 7 days (`EDIT_WINDOW_DAYS`). New entries: staff today or yesterday (`STAFF_BACKDATE_DAYS`), owner any
   past date, nobody the future. Staff `/entry` lists active, non-payout venues only. Each save goes through
   `save_shift_entry` (one transaction); shift expenses carry a category (`SHIFT_EXPENSE_CATEGORIES`, default Operational).
 - **Expenses are one table.** Company-paid = normal cost; employee-paid = owed back until `paid` (two states only).
@@ -153,31 +162,38 @@ explicit `weight` list** (it breaks Turbopack dev). `.glass` must stay inside `@
 - **Dashboard:** `netProfit = totalRevenue − totalExpenses − depreciation`. `totalRevenue` = shift revenue + booking
   payments + payout gross; `totalExpenses` includes payout rent but excludes draws. `owedToEmployees` = all pending
   employee-paid rows in any month. Depreciation is a non-cash monthly slice of each asset. Revenue-by-venue, daily
-  sales, expenses-by-category and per-day attendance come from the one `getDashboard` call.
+  sales, expenses-by-category and per-day attendance come from the one `getDashboard` call. The money rules live in
+  `lib/dashboard-math.ts` (pure; used for this month, last month and the by-venue split). By venue: bookings count under
+  `event`, payout rent against the payout venue; costs with no venue are "shared" and, in "Share out common costs",
+  split by shifts worked. Venue profits − shared costs = net profit.
 - **Users:** managed on `/users` (add staff with a temporary PIN, reset, deactivate/reactivate; people are never deleted;
   you can't deactivate yourself or the last owner). First sign-in forces `/set-pin`. Deactivated staff still appear in
   months where they have entries. `scripts/seed.ts` is only for the very first owner or recovery; never write a PIN in
   the repo or paste one anywhere.
 
-## Status (2026-11-25)
-Chunks 11a/11b/13/14 are merged to `master` and live (latest merge `affcbfa`). Nothing is queued — wait for a prompt. Owed, not
+## Status (2026-12-12)
+Chunks 15, 10, 16 and 17a are merged to `master` (PR #2) and live; `db/migration_entry_quality.sql` is applied.
+17b (optional) and 17c (APK, manual) are not done. Chunks 11a/11b/13/14 are merged and live too. Owed, not
 yet confirmed: the browser checks for Chunks 13 and 14 and the Chunk 13 cleanup SQL (stray `event` payout cycle, `solos` entry/venue);
-`db/migration_tidy.sql` is unapplied (export the two legacy tables to CSV before dropping them); the CI workflow has not run on
-GitHub yet. Details: `docs/BUILD_LOG.md` → "In progress". Deferred: Google Calendar sync for bookings, Lunaro OS integration,
+`db/migration_tidy.sql` is unapplied (export the two legacy tables to CSV before dropping them); the CI workflow passes on PRs; the separate
+`lanes-dashboard` Vercel project linked to this repo fails every build (not this app; disconnect it in Vercel). Details: `docs/BUILD_LOG.md` → "In progress". Deferred: Google Calendar sync for bookings, Lunaro OS integration,
 `experimental.staleTimes` for instant revisits.
 
 ## What exists (screens)
 1. `/login`, `/set-pin` — PIN pad; forced PIN choice; voluntary change asks for the current PIN.
-2. `/entry` — staff shift form (live PKR summary, shift expenses with categories, notes, price charged).
+2. `/entry` — staff shift form (venue first, price from venue, money check with reasons, no-sales, end-of-shift report,
+   tab draft, cash-held line).
 3. `/my-entries` — own entries by month, cash still held, collected state, edit within 7 days.
 4. `/reimburse` ("My Expenses") — staff out-of-pocket expenses, receipts, delete while Waiting.
-5. `/dashboard` — owner month view: net profit, revenue/expense mix, owed to staff, draws, rent alert, "Count them".
-6. `/entries` — owner log: detail, cash-collected toggle, edit, delete, change history.
+5. `/dashboard` — owner month view: needs attention ("Count them" inside), net profit vs last month, money in motion,
+   by venue, sales by day, best days, revenue/expense mix, prints, shortfalls, team, next 7 days.
+6. `/entries` — owner log: filters (`?filter=uncollected|short|edited|no_sales`, `?user=`), collect all per person, detail,
+   cash-collected toggle, edit, delete, change history.
 7. `/expenses` — owner money-out: log, filter, mark paid back, delete.
 8. `/attendance` — derived present/absent with owner overrides.
 9. `/bookings` — paid client events (advance/final payments, cancel, edit, delete).
 10. `/payouts` — venue payout cycles (Lanes): gross, rent deducted, received, manual due date.
-11. `/assets` — equipment with straight-line depreciation. 12. `/recurring` — fixed costs. 13. `/draws` — owner draws.
+11. `/assets` — equipment with straight-line depreciation. 12. `/recurring` — fixed costs + venue print price / paper warning level. 13. `/draws` — owner draws.
 14. `/users` — add/reset/deactivate staff. Shared UI in `components/`; one shell (`AppShell`); forms shared
     (`ShiftEntryForm`, `BookingForm`, `ExpenseForm`, `ExpenseList`).
 Live: https://lunaro-ops-app.vercel.app. Migrations live in `db/`; `db/migration_tidy.sql` is written but NOT applied.
