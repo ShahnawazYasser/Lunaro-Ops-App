@@ -46,7 +46,7 @@ shift_entries    id · user_id→users · entry_date · venue_id→venues · UNI
                  price_charged numeric(8,2) · extra_price numeric(8,2) (prices the entry is checked against, never revenue) ·
                  no_sales bool · variance_reason text (discount|free_given|short|tip_or_extra|event_prepaid|other) ·
                  variance_note · customers_served int · paper_left int · issues text[] · downtime_minutes int
-                 (Chunk 15 columns: db/migration_entry_quality.sql — NOT applied yet as of 2026-12-11)
+                 (Chunk 15 columns: db/migration_entry_quality.sql — applied to production 2026-12-12)
 expenses         id · expense_date · category text (app-enforced) · amount >0 · description (nullable) · receipt_url ·
                  paid_by 'company'|'employee' · payer_user_id→users · reimbursement_status 'pending'|'paid' ·
                  related_user_id→users (who it is about) · shift_entry_id→shift_entries (cascade) · venue_id→venues ·
@@ -171,13 +171,12 @@ explicit `weight` list** (it breaks Turbopack dev). `.glass` must stay inside `@
   months where they have entries. `scripts/seed.ts` is only for the very first owner or recovery; never write a PIN in
   the repo or paste one anywhere.
 
-## Status (2026-12-11)
-Chunks 15, 10, 16 and 17a are built on branch `claude/project-thread-hborrv` (one draft PR, NOT merged; run
-`db/migration_entry_quality.sql` before testing its preview). 17b (optional) and 17c (APK, manual) are not done.
-Chunks 11a/11b/13/14 are merged to `master` and live (latest merge `affcbfa`). Owed, not
+## Status (2026-12-12)
+Chunks 15, 10, 16 and 17a are merged to `master` (PR #2) and live; `db/migration_entry_quality.sql` is applied.
+17b (optional) and 17c (APK, manual) are not done. Chunks 11a/11b/13/14 are merged and live too. Owed, not
 yet confirmed: the browser checks for Chunks 13 and 14 and the Chunk 13 cleanup SQL (stray `event` payout cycle, `solos` entry/venue);
-`db/migration_tidy.sql` is unapplied (export the two legacy tables to CSV before dropping them); the CI workflow has not run on
-GitHub yet. Details: `docs/BUILD_LOG.md` → "In progress". Deferred: Google Calendar sync for bookings, Lunaro OS integration,
+`db/migration_tidy.sql` is unapplied (export the two legacy tables to CSV before dropping them); the CI workflow passes on PRs; the separate
+`lanes-dashboard` Vercel project linked to this repo fails every build (not this app; disconnect it in Vercel). Details: `docs/BUILD_LOG.md` → "In progress". Deferred: Google Calendar sync for bookings, Lunaro OS integration,
 `experimental.staleTimes` for instant revisits.
 
 ## What exists (screens)

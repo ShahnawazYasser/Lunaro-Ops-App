@@ -1247,8 +1247,8 @@ check below is `tsc`, `eslint`, `npm run build` (placeholder env, as CI does) pl
 - Not done: 17b (optional extras) and 17c (Android APK, a manual step).
 
 ### In progress
-- **Chunks 15, 10, 16 and 17a** are on branch `claude/project-thread-hborrv` (draft PR, not merged). Before testing the preview: run
-  `db/migration_entry_quality.sql` in the Supabase SQL editor (the preview uses the production database). Then the browser checks in the PR.
+- **Chunks 15, 10, 16 and 17a are merged to `master`** (PR #2, 2026-12-12); `db/migration_entry_quality.sql` was applied to production first.
+  Owed: the browser/phone checks listed in PR #2 against the live app. Not done: 17b (optional), 17c (APK, manual), manifest screenshots.
 - **Chunks 11a, 11b, 13 and 14 are merged to `master`** (`3ce871a`, `620946c`, `6f191c4`, `affcbfa`). Still owed (never confirmed in this log): the Chunk 13
   cleanup SQL (delete the stray `payout_cycles` row for venue `event`; the `solos` shift entry + venue); a browser/phone click-through of Chunk 13
   (month switcher = one request, "Count them", `/entry` hides Lanes, overnight shift, notes, delete entry); write-verification of `save_shift_entry` and the
