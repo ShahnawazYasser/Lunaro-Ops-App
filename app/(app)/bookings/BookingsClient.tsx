@@ -79,6 +79,13 @@ const STATUS_TONES: Record<BookingStatus, BadgeTone> = {
   cancelled: "muted",
 };
 
+// A past event the client hasn't fully paid for isn't done yet: say so instead
+// of "completed", so it can't be mistaken for a closed booking.
+function statusBadge(row: BookingRow): { label: string; tone: BadgeTone } {
+  if (row.status === "completed" && row.balance_due > 0) return { label: "payment due", tone: "danger" };
+  return { label: row.status, tone: STATUS_TONES[row.status] };
+}
+
 // ── Component ──────────────────────────────────────────────────────────────
 
 export default function BookingsClient({ initial }: { initial: { bookings: BookingRow[] } }) {
@@ -278,6 +285,7 @@ export default function BookingsClient({ initial }: { initial: { bookings: Booki
             rows.map((row) => {
               const received = (row.advance_amount ?? 0) + (row.final_amount ?? 0);
               const cancelled = row.status === "cancelled";
+              const badge = statusBadge(row);
 
               return (
                 <Card key={row.id} className="space-y-3" dim={cancelled}>
@@ -290,7 +298,7 @@ export default function BookingsClient({ initial }: { initial: { bookings: Booki
                       </p>
                       {row.package && <p className="text-xs mt-0.5 truncate text-text-muted">{row.package}</p>}
                     </div>
-                    <Badge tone={STATUS_TONES[row.status]}>{row.status}</Badge>
+                    <Badge tone={badge.tone}>{badge.label}</Badge>
                   </div>
 
                   <p className="text-sm text-text">
@@ -302,7 +310,11 @@ export default function BookingsClient({ initial }: { initial: { bookings: Booki
                     )}
                   </p>
 
-                  {row.notes && <p className="text-xs text-text-muted">{row.notes}</p>}
+                  {row.notes && (
+                    <p className="text-xs text-text-muted">
+                      <span className="font-semibold">Note:</span> {row.notes}
+                    </p>
+                  )}
 
                   <div className="flex gap-2 pt-1 border-t border-border/70">
                     <Button variant="tint" size="sm" className="flex-1 mt-2" onClick={() => setEditing(row)}>

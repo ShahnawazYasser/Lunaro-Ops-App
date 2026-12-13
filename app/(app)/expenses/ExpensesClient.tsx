@@ -26,8 +26,11 @@ interface Props {
   employees: Employee[];
   initial: { expenses: ExpenseRow[] };
   initialMonth: string;
-  initialPaidBy?: "all" | "company" | "employee";
+  initialPaidBy?: PaidByFilter;
 }
+
+// "owed" = staff expenses still waiting to be paid back, from every month.
+type PaidByFilter = "all" | "company" | "employee" | "owed";
 
 // ── Main component ─────────────────────────────────────────────────────────
 
@@ -37,7 +40,8 @@ export default function ExpensesClient({ venues, employees, initial, initialMont
   // Filter state
   const [filterMonth, setFilterMonth] = useState(initialMonth);
   const [filterCategory, setFilterCategory] = useState<string>("all");
-  const [filterPaidBy, setFilterPaidBy] = useState<"all" | "company" | "employee">(initialPaidBy);
+  const [filterPaidBy, setFilterPaidBy] = useState<PaidByFilter>(initialPaidBy);
+  const owedView = filterPaidBy === "owed";
 
   // List state
   const [pendingToggle, setPendingToggle] = useState<Set<string>>(new Set());
@@ -49,15 +53,20 @@ export default function ExpensesClient({ venues, employees, initial, initialMont
     setTimeout(() => setToast(null), 4000);
   }, []);
 
-  const key = `expenses:${filterMonth}:${filterPaidBy}`;
+  // The "owed" list ignores the month, so it has one cache entry for all months.
+  const key = owedView ? "expenses:all:owed" : `expenses:${filterMonth}:${filterPaidBy}`;
   const fetchList = useCallback(() => {
-    const params = new URLSearchParams({ month: filterMonth, paidBy: filterPaidBy, userId: "all" });
+    const params = new URLSearchParams(
+      filterPaidBy === "owed"
+        ? { paidBy: "owed", userId: "all" }
+        : { month: filterMonth, paidBy: filterPaidBy, userId: "all" },
+    );
     return fetchJson<{ expenses: ExpenseRow[] }>(`/api/expenses?${params}`, "Failed to load expenses");
   }, [filterMonth, filterPaidBy]);
   const { data, loading: listLoading, error: listError, refresh, setData } = useMonthData(
     key,
     fetchList,
-    filterMonth === initialMonth && filterPaidBy === initialPaidBy ? initial : undefined,
+    filterPaidBy === initialPaidBy && (owedView || filterMonth === initialMonth) ? initial : undefined,
   );
   const rows = data?.expenses ?? [];
   const setRows = (update: (prev: ExpenseRow[]) => ExpenseRow[]) =>
@@ -121,7 +130,11 @@ export default function ExpensesClient({ venues, employees, initial, initialMont
   };
 
   // Totals for the month
-  const totalExpenses = rows.reduce((s, r) => s + r.amount, 0);
+  // In the "not paid back" view a row marked paid stays on screen (so it can be
+  // undone) but no longer counts towards what's left to pay.
+  const totalExpenses = rows
+    .filter((r) => !owedView || r.reimbursement_status === "pending")
+    .reduce((s, r) => s + r.amount, 0);
   const owedByEmployee = employees.reduce<Record<string, number>>((acc, emp) => {
     acc[emp.id] = rows
       .filter((r) => r.paid_by === "employee" && r.payer_user_id === emp.id && r.reimbursement_status === "pending")
@@ -152,16 +165,23 @@ export default function ExpensesClient({ venues, employees, initial, initialMont
         <section>
           <SectionLabel>All Expenses</SectionLabel>
           <Card className="space-y-3">
+            {owedView ? (
+              <p className="text-sm text-text-muted">
+                Staff expenses not paid back yet, from every month. Tap a row&apos;s button once you&apos;ve paid it back.
+              </p>
+            ) : (
             <div className="flex items-center justify-between">
               <Button variant="secondary" size="sm" className="text-sm!" onClick={() => setFilterMonth((m) => shiftMonth(m, -1))} aria-label="Previous month">←</Button>
               <span className="text-sm font-medium">{formatMonthLabel(filterMonth)}</span>
               <Button variant="secondary" size="sm" className="text-sm!" onClick={() => setFilterMonth((m) => shiftMonth(m, 1))} aria-label="Next month">→</Button>
             </div>
+            )}
 
             <div className="flex gap-2 flex-wrap">
               <Chip active={filterPaidBy === "all"} onClick={() => setFilterPaidBy("all")}>All</Chip>
               <Chip active={filterPaidBy === "company"} onClick={() => setFilterPaidBy("company")}>Company</Chip>
               <Chip active={filterPaidBy === "employee"} onClick={() => setFilterPaidBy("employee")}>Staff</Chip>
+              <Chip active={owedView} onClick={() => setFilterPaidBy("owed")}>Not paid back</Chip>
             </div>
 
             <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)}
@@ -172,7 +192,7 @@ export default function ExpensesClient({ venues, employees, initial, initialMont
 
             <div className="space-y-1.5 pt-1 border-t border-border/70">
               <div>
-                <span className="text-xs text-text-muted">Total this month: </span>
+                <span className="text-xs text-text-muted">{owedView ? "Total to pay back: " : "Total this month: "}</span>
                 <span className="text-sm font-semibold text-text">{pkr(totalExpenses)}</span>
               </div>
               <div className="flex flex-wrap gap-x-3 gap-y-1">

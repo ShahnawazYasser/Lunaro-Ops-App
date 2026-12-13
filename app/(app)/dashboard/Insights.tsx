@@ -173,8 +173,8 @@ export function MoneyInMotion({
               ))}
             </ul>
           )}
-          <Link href="/expenses?paidBy=employee" className="mt-2 inline-flex min-h-[44px] items-center text-xs font-semibold text-gold">
-            Staff expenses
+          <Link href="/expenses?paidBy=owed" className="mt-2 inline-flex min-h-[44px] items-center text-xs font-semibold text-gold">
+            See what&apos;s not paid back
           </Link>
         </MotionCard>
       </div>

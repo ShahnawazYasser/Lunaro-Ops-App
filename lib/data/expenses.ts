@@ -48,3 +48,22 @@ export async function getExpenses(session: Pick<SessionUser, "role" | "userId">,
   check(error);
   return { expenses: data ?? [] };
 }
+
+// Every staff-paid expense still waiting to be paid back, whatever its month.
+// This is the list behind the dashboard's "owed to staff" figures, which count
+// across all months — the month view alone can't show older rows. Owner only.
+export async function getOwedExpenses(userId: string = "all") {
+  let query = supabaseAdmin
+    .from("expenses")
+    .select(SELECT)
+    .eq("is_owner_draw", false)
+    .eq("paid_by", "employee")
+    .eq("reimbursement_status", "pending")
+    .order("expense_date", { ascending: true })
+    .order("created_at", { ascending: true });
+  if (userId !== "all") query = query.eq("payer_user_id", userId);
+
+  const { data, error } = await query;
+  check(error);
+  return { expenses: data ?? [] };
+}
