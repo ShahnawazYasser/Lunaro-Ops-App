@@ -171,12 +171,14 @@ explicit `weight` list** (it breaks Turbopack dev). `.glass` must stay inside `@
   months where they have entries. `scripts/seed.ts` is only for the very first owner or recovery; never write a PIN in
   the repo or paste one anywhere.
 
-## Status (2026-12-12)
+## Status (2026-12-13)
 Chunks 15, 10, 16 and 17a are merged to `master` (PR #2) and live; `db/migration_entry_quality.sql` is applied.
+The booking-status / staff-payback fix (PR #3) is merged and live.
 17b (optional) and 17c (APK, manual) are not done. Chunks 11a/11b/13/14 are merged and live too. Owed, not
 yet confirmed: the browser checks for Chunks 13 and 14 and the Chunk 13 cleanup SQL (stray `event` payout cycle, `solos` entry/venue);
-`db/migration_tidy.sql` is unapplied (export the two legacy tables to CSV before dropping them); the CI workflow passes on PRs; the separate
-`lanes-dashboard` Vercel project linked to this repo fails every build (not this app; disconnect it in Vercel). Details: `docs/BUILD_LOG.md` → "In progress". Deferred: Google Calendar sync for bookings, Lunaro OS integration,
+`db/migration_tidy.sql` is unapplied (export the two legacy tables to CSV before dropping them); the CI workflow passes on PRs (its build can fail
+fetching Google fonts; one re-run has cleared it). The separate `lanes-dashboard` Vercel project was disconnected from this repo
+on 2026-12-13. Details: `docs/BUILD_LOG.md` → "In progress". Deferred: Google Calendar sync for bookings, Lunaro OS integration,
 `experimental.staleTimes` for instant revisits.
 
 ## What exists (screens)
